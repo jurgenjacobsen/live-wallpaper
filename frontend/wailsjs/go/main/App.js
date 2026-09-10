@@ -6,6 +6,10 @@ export function CloseSettings() {
   return window['go']['main']['App']['CloseSettings']();
 }
 
+export function DismissSplash() {
+  return window['go']['main']['App']['DismissSplash']();
+}
+
 export function GetBackgroundImageBase64(arg1) {
   return window['go']['main']['App']['GetBackgroundImageBase64'](arg1);
 }
@@ -18,12 +22,24 @@ export function GetMonitors() {
   return window['go']['main']['App']['GetMonitors']();
 }
 
+export function IsFirstRun() {
+  return window['go']['main']['App']['IsFirstRun']();
+}
+
+export function IsSplashDismissed() {
+  return window['go']['main']['App']['IsSplashDismissed']();
+}
+
 export function SaveFullConfig(arg1) {
   return window['go']['main']['App']['SaveFullConfig'](arg1);
 }
 
 export function SelectBackgroundImage() {
   return window['go']['main']['App']['SelectBackgroundImage']();
+}
+
+export function ShowSettings() {
+  return window['go']['main']['App']['ShowSettings']();
 }
 
 export function UpdateNow() {

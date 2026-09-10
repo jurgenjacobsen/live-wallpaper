@@ -4,14 +4,22 @@ import {main} from '../models';
 
 export function CloseSettings():Promise<void>;
 
+export function DismissSplash():Promise<void>;
+
 export function GetBackgroundImageBase64(arg1:string):Promise<string>;
 
 export function GetFullConfig():Promise<main.appConfig>;
 
 export function GetMonitors():Promise<Array<number>>;
 
+export function IsFirstRun():Promise<boolean>;
+
+export function IsSplashDismissed():Promise<boolean>;
+
 export function SaveFullConfig(arg1:main.appConfig):Promise<void>;
 
 export function SelectBackgroundImage():Promise<string>;
+
+export function ShowSettings():Promise<void>;
 
 export function UpdateNow():Promise<void>;

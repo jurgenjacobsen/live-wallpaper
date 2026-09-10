@@ -24,14 +24,15 @@ function App() {
   const [providerDataReady, setProviderDataReady] = useState(false)
   const readyNotifiedRef = useRef(false)
 
-  // Wails-specific states
-  const [showSplash, setShowSplash] = useState(true)
-  const [splashFade, setSplashFade] = useState(false)
-  const [splashLogIndex, setSplashLogIndex] = useState(0)
-
   const params = new URLSearchParams(window.location.search)
   // If 'provider' or 'monitor' is present in URL, we are rendering a wallpaper image to be captured
   const isWallpaperCaptureMode = params.has('provider') || params.has('monitor')
+
+  // Wails-specific states
+  const [showSplash, setShowSplash] = useState(() => !isWallpaperCaptureMode)
+  const [splashFade, setSplashFade] = useState(false)
+  const [splashLogIndex, setSplashLogIndex] = useState(0)
+  const initCompletedRef = useRef(false)
 
   const handleProviderReady = () => {
     setProviderDataReady(true)
@@ -51,64 +52,101 @@ function App() {
     })
   }
 
-  // Wails Init Complete Listener
+  // Wails Init & Splash Lifecycle Listener
   useEffect(() => {
     if (isWallpaperCaptureMode) {
       setShowSplash(false);
       return;
     }
 
-    // Step through splash log items
-    const logInterval = setInterval(() => {
-      setSplashLogIndex((prev) => (prev < SPLASH_LOGS.length - 1 ? prev + 1 : prev));
-    }, 350);
+    // Check immediately if splash was already dismissed in Go
+    const checkSplashDismissed = async () => {
+      try {
+        const app = (window as any).go?.main?.App;
+        if (app && typeof app.IsSplashDismissed === 'function') {
+          const dismissed = await app.IsSplashDismissed();
+          if (dismissed) {
+            initCompletedRef.current = true;
+            setShowSplash(false);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void checkSplashDismissed();
+
+    const handleOpenSettings = () => {
+      initCompletedRef.current = true;
+      setShowSplash(false);
+      setSplashFade(false);
+    };
 
     const handleInitComplete = () => {
+      if (initCompletedRef.current) return;
+      initCompletedRef.current = true;
+
       setSplashLogIndex(SPLASH_LOGS.length - 1);
       setTimeout(() => {
         setSplashFade(true);
         setTimeout(() => {
           setShowSplash(false);
-        }, 800); // fade duration
-      }, 300);
+          // Notify Go backend that splash is dismissed so it can hide the window if not first run
+          try {
+            const app = (window as any).go?.main?.App;
+            if (app && typeof app.DismissSplash === 'function') {
+              void app.DismissSplash();
+            }
+          } catch {
+            // ignore
+          }
+        }, 700); // fade duration
+      }, 350);
     };
 
-    const registerWailsListener = (): boolean => {
+    // Step through splash log items
+    const logInterval = setInterval(() => {
+      setSplashLogIndex((prev) => {
+        if (prev < SPLASH_LOGS.length - 1) {
+          const next = prev + 1;
+          if (next === SPLASH_LOGS.length - 1) {
+            // Reached last item ("Ready."); complete splash after short pause
+            setTimeout(() => {
+              handleInitComplete();
+            }, 400);
+          }
+          return next;
+        }
+        return prev;
+      });
+    }, 320);
+
+    // Guaranteed fallback timeout: splash will never remain stuck for more than 3.5 seconds
+    const safetyTimeout = setTimeout(() => {
+      handleInitComplete();
+    }, 3500);
+
+    const setupListeners = () => {
       const runtime = (window as any).runtime;
       if (runtime && typeof runtime.EventsOn === 'function') {
         runtime.EventsOn('init-complete', () => {
           handleInitComplete();
+        });
+        runtime.EventsOn('open-settings', () => {
+          handleOpenSettings();
         });
         return true;
       }
       return false;
     };
 
-    // Try immediately
-    const registered = registerWailsListener();
-    
-    if (!registered) {
-      // Listen for delayed wails injection
-      const handleWailsBind = () => {
-        registerWailsListener();
-      };
-      window.addEventListener('wailsbind', handleWailsBind);
-
-      // Web fallback timer
-      const fallbackTimeout = setTimeout(() => {
-        window.removeEventListener('wailsbind', handleWailsBind);
-        handleInitComplete();
-      }, 3500);
-
-      return () => {
-        clearInterval(logInterval);
-        window.removeEventListener('wailsbind', handleWailsBind);
-        clearTimeout(fallbackTimeout);
-      };
-    }
+    setupListeners();
+    window.addEventListener('wailsbind', setupListeners);
 
     return () => {
       clearInterval(logInterval);
+      clearTimeout(safetyTimeout);
+      window.removeEventListener('wailsbind', setupListeners);
     };
   }, [isWallpaperCaptureMode]);
 

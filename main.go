@@ -267,7 +267,7 @@ func main() {
 	}()
 
 	// Wails App bindings
-	app := NewApp(&cfg, configPath, exeDir, func(reason string) {
+	app := NewApp(&cfg, configPath, exeDir, firstRunNeeded, func(reason string) {
 		requestUpdate(reason)
 	})
 
@@ -276,11 +276,7 @@ func main() {
 		if supportsTray() {
 			trayErr := runTray(trayCallbacks{
 				OpenSettings: func() {
-					wailsMu.Lock()
-					defer wailsMu.Unlock()
-					if wailsCtx != nil {
-						wailsRuntime.WindowShow(wailsCtx)
-					}
+					app.ShowSettings()
 				},
 				OpenLogs: func() {
 					_ = openLogFile(logPath)
@@ -354,13 +350,26 @@ func main() {
 			wailsMu.Unlock()
 			app.startup(wctx)
 
-			// Emit "init-complete" and hide/show window asynchronously after splash duration
+			// Splash lifecycle:
+			// The frontend controls splash progression and fade-out animation, calling app.DismissSplash() upon completion.
+			// Go signals "init-complete" to notify the frontend if it's listening,
+			// and a watchdog ensures the window will not hang indefinitely if the webview is delayed during OS startup.
 			go func() {
-				time.Sleep(1500 * time.Millisecond) // Let splash screen show for a short premium period
-				wailsRuntime.EventsEmit(wctx, "init-complete", firstRunNeeded)
-				if !firstRunNeeded {
-					time.Sleep(800 * time.Millisecond) // Let fadeout transition finish
-					wailsRuntime.WindowHide(wctx)
+				time.Sleep(2000 * time.Millisecond)
+				if !app.IsSplashDismissed() {
+					wailsMu.Lock()
+					ctx := wailsCtx
+					wailsMu.Unlock()
+					if ctx != nil {
+						wailsRuntime.EventsEmit(ctx, "init-complete", firstRunNeeded)
+					}
+				}
+
+				// Safety watchdog: if splash has not been dismissed after 6 seconds, force dismiss
+				time.Sleep(4000 * time.Millisecond)
+				if !app.IsSplashDismissed() {
+					log.Printf("[live-wallpaper] splash watchdog timeout: auto-dismissing splash")
+					app.DismissSplash()
 				}
 			}()
 		},
