@@ -9,4 +9,4 @@ const (
 	appConfigFileName    = "live-wallpaper-config.json"
 )
 
-var appVersion = "2.0.0"
+var appVersion = "2.0.1"

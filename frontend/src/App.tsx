@@ -249,7 +249,7 @@ function App() {
             />
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-white leading-none">Live Wallpaper</h1>
-              <p className="text-xs text-sky-400 font-semibold mt-1">Version 2.0.0</p>
+              <p className="text-xs text-sky-400 font-semibold mt-1">Version 2.0.1</p>
             </div>
           </div>
         </div>

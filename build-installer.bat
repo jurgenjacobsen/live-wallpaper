@@ -9,7 +9,7 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 for /f "usebackq delims=" %%v in (`node -p "require('./frontend/package.json').version"`) do set APP_VERSION=%%v
-if "%APP_VERSION%"=="" set APP_VERSION=2.0.0
+if "%APP_VERSION%"=="" set APP_VERSION=2.0.1
 
 where ISCC >NUL 2>&1
 if %ERRORLEVEL% EQU 0 (
