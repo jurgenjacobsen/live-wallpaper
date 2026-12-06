@@ -1,0 +1,180 @@
+@font-face {
+    font-family: "Geist";
+    src: url("/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2")
+        format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    --color-ink: #171717;
+    --color-ink-950: #000000;
+    --color-ink-900: #0a0a0a;
+    --color-ink-850: #121212;
+    --color-ink-800: #171717;
+    --color-ink-700: #262626;
+    --color-ink-600: #333333;
+    --color-ink-500: #525252;
+    --color-ink-400: #737373;
+    --color-ink-300: #a3a3a3;
+    --color-ink-200: #d4d4d4;
+    --color-ink-100: #ededed;
+
+    --color-geist-canvas: #000000;
+    --color-geist-surface: #0a0a0a;
+    --color-geist-card: #121212;
+    --color-geist-cardHover: #171717;
+    --color-geist-hairline: #262626;
+    --color-geist-hairlineStrong: #404040;
+    --color-geist-foreground: #ededed;
+    --color-geist-muted: #888888;
+    --color-geist-accent: #0070f3;
+    --color-geist-success: #00dfa2;
+    --color-geist-warning: #f5a623;
+    --color-geist-error: #ee0000;
+    --color-geist-cyan: #50e3c2;
+
+    --color-brand-accent: #4b9ad5;
+    --color-brand-soft: #eef6fc;
+
+    --font-sans:
+        "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        sans-serif;
+
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-pill-sm: 64px;
+    --radius-pill: 100px;
+
+    --tracking-tightest: -0.04em;
+    --tracking-tighter: -0.025em;
+    --tracking-tight: -0.015em;
+}
+
+:root {
+    color-scheme: light;
+    --geist-radius: 6px;
+    --geist-marketing-radius: 8px;
+}
+
+html.dark {
+    color-scheme: dark;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    font-family:
+        "Geist",
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        Roboto,
+        sans-serif;
+    background-color: #fafafa;
+    color: #171717;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+html.dark body {
+    background-color: #000000;
+    color: #ededed;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: #e5e5e5;
+    border-radius: 4px;
+}
+html.dark ::-webkit-scrollbar-thumb {
+    background: #262626;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #a3a3a3;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #404040;
+}
+
+.collapse-accordion {
+    display: grid;
+    transition:
+        grid-template-rows 240ms cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 200ms ease-out;
+}
+.collapse-accordion-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+.collapse-accordion-closed {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+}
+.collapse-accordion-inner {
+    overflow: hidden;
+}
+
+@keyframes dropdown-fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.animate-dropdown-smooth {
+    animation: dropdown-fade 120ms ease-out forwards;
+}
+
+@keyframes badge-fade-in {
+    from {
+        opacity: 0.25;
+        transform: translateY(1px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-badge-fade {
+    animation: badge-fade-in 350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@layer utilities {
+    .text-micro {
+        font-size: 0.625rem;
+        line-height: 1rem;
+    }
+    .text-caption {
+        font-size: 0.6875rem;
+        line-height: 1rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-dropdown-smooth {
+        animation: none !important;
+    }
+}

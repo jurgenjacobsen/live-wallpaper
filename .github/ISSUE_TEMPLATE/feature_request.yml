@@ -1,0 +1,69 @@
+name: "Feature Request"
+description: "Suggest an idea, new widget, or workflow improvement for Live Wallpaper."
+title: "[FEATURE] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting a feature! Community ideas help shape Live Wallpaper's roadmap.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: What feature or improvement are you proposing?
+      placeholder: "e.g. Add a System Monitor widget showing CPU and RAM usage..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Target Module / Screen
+      description: Which part of Live Wallpaper does this feature enhance?
+      options:
+        - "Monitor Workspace & Live Preview"
+        - "Wallpaper Capture & OS Integration"
+        - "Weather & Aviation Widget"
+        - "Currency Widget"
+        - "Providers, Startup & Power Guard"
+        - "Logs & Diagnostics"
+        - "General / Desktop Integration"
+    validations:
+      required: true
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case & Problem Solved
+      description: Why would users want this? How does it improve the desktop wallpaper or status board workflow?
+      placeholder: "Seeing live CPU/memory stats in a corner widget without opening Task Manager keeps the desktop informative."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: Proposed Solution or Implementation Ideas
+      description: Describe how you imagine this feature working in the interface.
+      placeholder: "Add a 'System Monitor' widget option in Monitor Workspace with configurable refresh interval."
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Have you considered any alternative approaches or workarounds?
+    validations:
+      required: false
+
+  - type: input
+    id: contact
+    attributes:
+      label: Name / Handle (Optional)
+      description: Optional contact name or GitHub handle.
+      placeholder: "e.g. @username"
+    validations:
+      required: false

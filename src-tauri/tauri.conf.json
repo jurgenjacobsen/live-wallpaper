@@ -1,0 +1,49 @@
+{
+  "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/crates/tauri-cli/schema.json",
+  "productName": "Live Wallpaper",
+  "version": "3.0.0",
+  "identifier": "com.live.wallpaper",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1421",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": "all",
+    "publisher": "Jürgen Jacobsen",
+    "copyright": "Copyright © 2026 Jürgen Jacobsen",
+    "category": "Utility",
+    "shortDescription": "Rust-powered live desktop status board and dynamic wallpaper studio.",
+    "longDescription": "Live Wallpaper turns multi-monitor desktops into customizable live status boards and dynamic backgrounds using a unified Tauri v2 and Rust runtime.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1RTVGMDc1MzlGMzEzNDYKUldSR0UvTTVkZkRsWmR2SGh4R21JVkYxZmxVbVBrSWUwNG9mNklkamw5d1F3czVXc3VlRWtYUVEK",
+      "endpoints": [
+        "https://github.com/jurgenjacobsen/live-wallpaper/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

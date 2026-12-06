@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+authors:
+- family-names: "Jacobsen"
+  given-names: "Jürgen"
+  orcid: "https://orcid.org/0009-0005-5106-5589"
+title: "Live Wallpaper: Live Desktop Status Board & Dynamic Wallpaper Studio"
+version: 3.0.0
+date-released: 2026-12-05
+url: "https://github.com/jurgenjacobsen/live-wallpaper"
+identifiers:
+  - type: url
+    value: "https://github.com/jurgenjacobsen/live-wallpaper"
+    description: "The GitHub repository for the Live Wallpaper project."

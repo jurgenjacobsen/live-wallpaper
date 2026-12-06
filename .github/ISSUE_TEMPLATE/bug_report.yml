@@ -1,0 +1,93 @@
+name: "Bug Report"
+description: "Report a bug, crash, capture error, or widget issue in Live Wallpaper."
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue!
+        > [!TIP]
+        > You can view or copy session logs and crash dumps directly inside **Live Wallpaper** under the **Logs & Diagnostics** tab.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of what the bug or unexpected behavior is.
+      placeholder: "e.g. Wallpaper capture did not update Monitor 1 after changing city in Providers & Startup..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: What steps are needed to reproduce the behavior?
+      placeholder: |
+        1. Open Live Wallpaper
+        2. Select Monitor 0 and enable Weather widget
+        3. Click Save & Apply
+        4. Observe error or missing wallpaper update...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Observed Behavior
+      description: What did you expect to happen, and what actually occurred?
+      placeholder: "Expected Monitor 0 wallpaper to update with the selected background and Weather widget."
+    validations:
+      required: false
+
+  - type: input
+    id: monitors
+    attributes:
+      label: Monitor Setup & Scaling
+      description: Number of monitors, resolutions, and DPI scaling (if applicable).
+      placeholder: "e.g. Dual monitors: 2560x1440 @ 100%, 1920x1080 @ 125%"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Application Log / Crash Dump
+      description: Paste any relevant lines from your session log (`live-wallpaper-YYYY-MM-DD.log`) or crash dump (`crash-*.txt`).
+      render: text
+      placeholder: |
+        Paste log excerpt or crash dump here...
+    validations:
+      required: false
+
+  - type: input
+    id: app_version
+    attributes:
+      label: Live Wallpaper Version
+      description: App version (shown in the top header badge).
+      placeholder: "e.g. v0.0.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - "Windows 11 (64-bit)"
+        - "Windows 10 (64-bit)"
+        - "macOS"
+        - "Linux"
+        - "Other"
+    validations:
+      required: true
+
+  - type: input
+    id: contact
+    attributes:
+      label: Name / Handle (Optional)
+      description: Optional contact name or GitHub handle for follow-up questions.
+      placeholder: "e.g. @username"
+    validations:
+      required: false
