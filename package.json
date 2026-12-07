@@ -1,6 +1,6 @@
 {
   "name": "live-wallpaper",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Rust-powered live desktop status board and dynamic wallpaper studio.",
   "author": "Jürgen Jacobsen",
   "private": true,
