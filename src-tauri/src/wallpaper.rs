@@ -405,28 +405,6 @@ mod linux {
     use super::*;
     use std::process::Command;
 
-    pub fn make_window_invisible_layered(webview: &tauri::WebviewWindow) {
-        if let Ok(hwnd) = webview.hwnd() {
-            unsafe {
-                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-                let new_ex = ex
-                    | WS_EX_LAYERED.0
-                    | WS_EX_TRANSPARENT.0
-                    | WS_EX_NOACTIVATE.0
-                    | WS_EX_TOOLWINDOW.0;
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
-                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
-                let cloak: i32 = 1;
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_CLOAK,
-                    &cloak as *const i32 as *const std::ffi::c_void,
-                    std::mem::size_of::<i32>() as u32,
-                );
-            }
-        }
-    }
-
     pub fn capture_webview_to_png(
         webview: &tauri::WebviewWindow,
         output_path: PathBuf,
