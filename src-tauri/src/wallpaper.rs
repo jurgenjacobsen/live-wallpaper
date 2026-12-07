@@ -48,7 +48,8 @@ mod win {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use webview2_com::CapturePreviewCompletedHandler;
     use windows::core::{w, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
     use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IStream, CLSCTX_ALL,
@@ -61,9 +62,10 @@ mod win {
     use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW,
-        RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW, GWLP_USERDATA, MSG,
-        WINDOW_EX_STYLE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WTSSESSION_CHANGE, WNDCLASSW,
-        WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+        RegisterClassW, RegisterWindowMessageW, SetLayeredWindowAttributes, SetWindowLongPtrW,
+        GWL_EXSTYLE, GWLP_USERDATA, LWA_ALPHA, MSG, WINDOW_EX_STYLE, WM_DISPLAYCHANGE,
+        WM_DPICHANGED, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
     };
 
     pub struct WindowsDesktopHost;
@@ -123,6 +125,28 @@ mod win {
                     CoTaskMemFree(Some(p.0 as *const _));
                 }
                 res
+            }
+        }
+    }
+
+    pub fn make_window_invisible_layered(webview: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = webview.hwnd() {
+            unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                let new_ex = ex
+                    | WS_EX_LAYERED.0
+                    | WS_EX_TRANSPARENT.0
+                    | WS_EX_NOACTIVATE.0
+                    | WS_EX_TOOLWINDOW.0;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+                let cloak: i32 = 1;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAK,
+                    &cloak as *const i32 as *const std::ffi::c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
             }
         }
     }
@@ -322,6 +346,28 @@ mod macos {
         }
     }
 
+    pub fn make_window_invisible_layered(webview: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = webview.hwnd() {
+            unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                let new_ex = ex
+                    | WS_EX_LAYERED.0
+                    | WS_EX_TRANSPARENT.0
+                    | WS_EX_NOACTIVATE.0
+                    | WS_EX_TOOLWINDOW.0;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+                let cloak: i32 = 1;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAK,
+                    &cloak as *const i32 as *const std::ffi::c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
+
     pub fn capture_webview_to_png(
         webview: &tauri::WebviewWindow,
         output_path: PathBuf,
@@ -380,6 +426,28 @@ mod macos {
 mod linux {
     use super::*;
     use std::process::Command;
+
+    pub fn make_window_invisible_layered(webview: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = webview.hwnd() {
+            unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                let new_ex = ex
+                    | WS_EX_LAYERED.0
+                    | WS_EX_TRANSPARENT.0
+                    | WS_EX_NOACTIVATE.0
+                    | WS_EX_TOOLWINDOW.0;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
+                let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
+                let cloak: i32 = 1;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAK,
+                    &cloak as *const i32 as *const std::ffi::c_void,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
 
     pub fn capture_webview_to_png(
         webview: &tauri::WebviewWindow,
@@ -643,8 +711,6 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
     }
     let _render_guard = RenderWindowGuard(app);
 
-    let offscreen_pos = offscreen_render_position(&monitors);
-
     for assignment in assignments {
         let Some(monitor) = monitors
             .iter()
@@ -662,7 +728,7 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
             .map(|d| d.as_millis())
             .unwrap_or(0);
         let output_path = renders_dir.join(format!("monitor-{}-{stamp}.png", monitor.index));
-        capture_monitor_render(app, monitor, &output_path, offscreen_pos, force_providers)?;
+        capture_monitor_render(app, monitor, &output_path, force_providers)?;
         host.set_wallpaper(monitor, &output_path)?;
         // Remove previous renders for this monitor so Windows doesn't cache by identical path.
         cleanup_old_renders(&renders_dir, monitor.index, &output_path);
@@ -676,25 +742,10 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
     Ok(())
 }
 
-fn offscreen_render_position(monitors: &[MonitorInfo]) -> (f64, f64) {
-    let max_right_px = monitors
-        .iter()
-        .map(|m| m.x + m.width as i32)
-        .max()
-        .unwrap_or(1920);
-    let min_scale = monitors
-        .iter()
-        .map(|m| m.scale_factor)
-        .filter(|&s| s > 0.0)
-        .fold(1.0_f64, f64::min);
-    ((max_right_px as f64 / min_scale) + 100.0, 0.0)
-}
-
 fn capture_monitor_render(
     app: &AppHandle,
     monitor: &MonitorInfo,
     output_path: &Path,
-    offscreen_pos: (f64, f64),
     force_providers: bool,
 ) -> Result<(), String> {
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
@@ -717,27 +768,32 @@ fn capture_monitor_render(
     );
     let webview = if let Some(existing) = app.get_webview_window("render") {
         let _ = existing.set_size(tauri::LogicalSize::new(logical_w, logical_h));
+        let _ = existing.set_position(tauri::LogicalPosition::new(
+            monitor.x as f64 / scale,
+            monitor.y as f64 / scale,
+        ));
         existing
             .eval(format!("window.location.replace('{query}')"))
             .map_err(|e| format!("Failed to navigate render window: {e}"))?;
         existing
     } else {
         let url = WebviewUrl::App(format!("index.html{query}").into());
-        // Windows WebView2 suspends rAF/compositing when visible(false); keep off-screen instead.
-        let builder = WebviewWindowBuilder::new(app, "render", url)
-            .visible(cfg!(target_os = "windows"))
+        // Create hidden, apply 0-alpha layered style on Windows, then show so WebView2 composites without flicker.
+        let win = WebviewWindowBuilder::new(app, "render", url)
+            .visible(false)
             .decorations(false)
             .skip_taskbar(true)
             .focused(false)
-            .inner_size(logical_w, logical_h);
-        let builder = if cfg!(target_os = "windows") {
-            builder.position(offscreen_pos.0, offscreen_pos.1)
-        } else {
-            builder
-        };
-        builder
+            .inner_size(logical_w, logical_h)
+            .position(monitor.x as f64 / scale, monitor.y as f64 / scale)
             .build()
-            .map_err(|e| format!("Failed to create offscreen render window: {e}"))?
+            .map_err(|e| format!("Failed to create offscreen render window: {e}"))?;
+        #[cfg(target_os = "windows")]
+        {
+            win::make_window_invisible_layered(&win);
+            let _ = win.show();
+        }
+        win
     };
 
     if ready_rx.recv_timeout(Duration::from_secs(5)).is_err() {
@@ -819,17 +875,6 @@ mod tests {
 
         let wayland_unnamed = select_linux_wallpaper_command("sway", true, "", "/tmp/w.png");
         assert_eq!(wayland_unnamed.as_ref().map(|(p, _)| *p), Some("swaybg"));
-    }
-
-    #[test]
-    fn places_offscreen_render_window_past_all_monitors() {
-        let monitors = vec![
-            sample_monitor(0, -1920, 0, 1920, 1080),
-            sample_monitor(1, 0, 0, 2560, 1440),
-        ];
-        let (x, y) = offscreen_render_position(&monitors);
-        assert!(x >= 2660.0);
-        assert_eq!(y, 0.0);
     }
 
     #[test]

@@ -104,11 +104,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Publish Draft Release
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build release notes & publish draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
+          node -e '
+            const fs = require("fs");
+            const ver = (process.env.TAG_NAME || "").replace(/^v/, "");
+            const entries = JSON.parse(fs.readFileSync("src/data/changelog.json", "utf8"));
+            const entry = entries.find((e) => e.version === ver) || entries[0];
+            const lines = entry
+              ? [`## ${entry.title} (${entry.date})`, "", ...entry.changes.map((c) => `- ${c}`)]
+              : ["Live Wallpaper desktop release for Windows, macOS, and Linux."];
+            fs.writeFileSync("/tmp/release-notes.md", lines.join("\n") + "\n");
+          '
           echo "All platform builds completed successfully. Publishing release $TAG_NAME for $GH_REPO..."
-          gh release edit "$TAG_NAME" --repo "$GH_REPO" --draft=false
+          gh release edit "$TAG_NAME" --repo "$GH_REPO" --draft=false --notes-file /tmp/release-notes.md

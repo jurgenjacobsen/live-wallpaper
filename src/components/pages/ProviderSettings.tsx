@@ -76,7 +76,7 @@ const SETTINGS_SECTIONS: {
 const SECTION_CARD_CLASS =
     "bg-white dark:bg-geist-surface border border-neutral-200 dark:border-geist-hairline rounded-sm divide-y divide-neutral-200 dark:divide-geist-hairline shadow-xs";
 const ROW_CLASS =
-    "p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4";
+    "p-4 sm:p-5 flex flex-col @xl:flex-row @xl:items-center justify-between gap-3 @xl:gap-6";
 
 function SettingRow({
     title,
@@ -89,7 +89,7 @@ function SettingRow({
 }) {
     return (
         <div className={ROW_CLASS}>
-            <div className="space-y-1 max-w-xl">
+            <div className="space-y-1 max-w-xl min-w-0">
                 <h3 className="text-xs sm:text-sm font-medium text-neutral-900 dark:text-white">
                     {title}
                 </h3>
@@ -97,7 +97,9 @@ function SettingRow({
                     {description}
                 </p>
             </div>
-            <div className="shrink-0 flex items-center">{children}</div>
+            <div className="w-full @xl:w-auto @xl:shrink-0 min-w-0 flex items-center">
+                {children}
+            </div>
         </div>
     );
 }
@@ -143,10 +145,10 @@ export function ProviderSettings({
             </div>
 
             {/* Split Master-Detail Layout */}
-            <div className="flex-1 flex flex-col md:flex-row min-h-0 border border-neutral-200 dark:border-geist-hairline rounded-sm overflow-hidden bg-white dark:bg-geist-surface shadow-xs">
+            <div className="flex-1 flex flex-col lg:flex-row min-h-0 border border-neutral-200 dark:border-geist-hairline rounded-sm overflow-hidden bg-white dark:bg-geist-surface shadow-xs">
                 {/* Left Sub-Sidebar */}
-                <div className="w-full md:w-64 lg:w-72 border-b md:border-b-0 md:border-r border-neutral-200 dark:border-geist-hairline flex flex-col bg-neutral-50/60 dark:bg-[#0c0c0c] shrink-0">
-                    <div className="px-3 py-2 border-b border-neutral-200 dark:border-geist-hairline">
+                <div className="w-full lg:w-64 border-b lg:border-b-0 lg:border-r border-neutral-200 dark:border-geist-hairline flex flex-col bg-neutral-50/60 dark:bg-[#0c0c0c] shrink-0">
+                    <div className="hidden lg:block px-3 py-2 border-b border-neutral-200 dark:border-geist-hairline">
                         <span className="text-xs font-medium uppercase text-neutral-400 dark:text-neutral-500 px-1">
                             Configuration Sections
                         </span>
@@ -154,7 +156,7 @@ export function ProviderSettings({
 
                     <nav
                         aria-label="Settings sections"
-                        className="flex md:flex-col overflow-x-auto md:overflow-y-auto p-2 gap-1 md:space-y-1 md:gap-0"
+                        className="flex items-center justify-between lg:items-stretch lg:justify-start lg:flex-col lg:overflow-y-auto p-2 gap-1 lg:space-y-1 lg:gap-0"
                     >
                         {SETTINGS_SECTIONS.map((sec) => {
                             const Icon = sec.icon;
@@ -163,8 +165,10 @@ export function ProviderSettings({
                                 <button
                                     key={sec.id}
                                     type="button"
+                                    aria-label={sec.shortLabel}
+                                    title={sec.shortLabel}
                                     onClick={() => setActiveSection(sec.id)}
-                                    className={`shrink-0 md:shrink md:w-full flex items-center gap-3 p-2.5 rounded-sm text-left transition-colors cursor-pointer ${
+                                    className={`lg:w-full flex items-center justify-center lg:justify-start gap-3 p-2 lg:p-2.5 rounded-sm text-left transition-colors cursor-pointer ${
                                         isActive
                                             ? "bg-white dark:bg-geist-surface text-neutral-900 dark:text-white shadow-xs border border-neutral-200/80 dark:border-geist-hairline font-medium"
                                             : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100/70 dark:hover:bg-[#161616] border border-transparent"
@@ -179,7 +183,7 @@ export function ProviderSettings({
                                     >
                                         <Icon className="w-4 h-4" />
                                     </div>
-                                    <div className="min-w-0 flex-1">
+                                    <div className="hidden lg:block min-w-0 flex-1">
                                         <div className="text-xs font-medium truncate">
                                             {sec.shortLabel}
                                         </div>
@@ -194,7 +198,7 @@ export function ProviderSettings({
                 </div>
 
                 {/* Right Section Content Pane */}
-                <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 bg-white dark:bg-geist-surface select-text">
+                <div className="@container flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 bg-white dark:bg-geist-surface select-text">
                     <div className="w-full space-y-6">
                         <div className="flex items-center gap-3 pb-4 border-b border-neutral-200 dark:border-geist-hairline">
                             <div className="p-2 rounded-sm bg-neutral-100 dark:bg-geist-card border border-neutral-200 dark:border-geist-hairline text-neutral-700 dark:text-neutral-300">
@@ -218,7 +222,7 @@ export function ProviderSettings({
                                 >
                                     <Select<DateFormat>
                                         ariaLabel="Date Format"
-                                        className="w-48"
+                                        className="w-full @xl:w-48"
                                         value={draft.dateFormat ?? "FULL"}
                                         onChange={(val) =>
                                             onChange({
@@ -248,7 +252,7 @@ export function ProviderSettings({
                                 >
                                     <Select<TimeFormat>
                                         ariaLabel="Time Format"
-                                        className="w-48"
+                                        className="w-full @xl:w-48"
                                         value={draft.timeFormat ?? "24h"}
                                         onChange={(val) =>
                                             onChange({
@@ -347,7 +351,7 @@ export function ProviderSettings({
                                     title="City & Units"
                                     description="Location and temperature/wind measurement units for OpenWeatherMap."
                                 >
-                                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-80">
+                                    <div className="flex flex-wrap @sm:flex-nowrap items-center gap-2 w-full @xl:w-72">
                                         <input
                                             type="text"
                                             placeholder="City"
@@ -393,7 +397,7 @@ export function ProviderSettings({
                                     title="OpenWeatherMap API Key"
                                     description="Personal API key used to fetch current conditions and 5-day forecasts."
                                 >
-                                    <div className="relative w-full sm:w-80">
+                                    <div className="relative w-full @xl:w-72">
                                         <input
                                             type={
                                                 showApiKey ? "text" : "password"
@@ -444,7 +448,7 @@ export function ProviderSettings({
                                     title="Aviation Weather (METAR / TAF)"
                                     description="Enable ICAO METAR and TAF reports from aviationweather.gov (comma-separated)."
                                 >
-                                    <div className="flex flex-wrap items-center gap-3 w-full sm:w-80">
+                                    <div className="flex flex-wrap items-center gap-3 w-full @xl:w-72">
                                         <Checkbox
                                             checked={draft.weather.enableMetar}
                                             onChange={(checked) =>
@@ -495,7 +499,7 @@ export function ProviderSettings({
                                 >
                                     <Select<number>
                                         ariaLabel="Weather Update Interval"
-                                        className="w-40"
+                                        className="w-full @xl:w-40"
                                         value={draft.intervals.weatherMinutes}
                                         onChange={(val) =>
                                             onChange({
@@ -544,11 +548,11 @@ export function ProviderSettings({
                                                 },
                                             })
                                         }
-                                        className="w-full sm:w-48 h-8 px-2.5 rounded-sm border border-[#ebebeb] dark:border-geist-hairline bg-white dark:bg-geist-surface text-xs"
+                                        className="w-full @xl:w-48 h-8 px-2.5 rounded-sm border border-[#ebebeb] dark:border-geist-hairline bg-white dark:bg-geist-surface text-xs"
                                     />
                                 </SettingRow>
                                 <div className="p-4 sm:p-5 space-y-3">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex flex-col @xl:flex-row @xl:items-center justify-between gap-3">
                                         <div className="space-y-1 max-w-xl">
                                             <h3 className="text-xs sm:text-sm font-medium text-neutral-900 dark:text-white">
                                                 Target Currencies
@@ -682,7 +686,7 @@ export function ProviderSettings({
                                         </p>
                                     </div>
                                     {updater && (
-                                        <div className="shrink-0 flex items-center gap-2">
+                                        <div className="shrink-0 flex flex-wrap items-center gap-2">
                                             {updater.status === "available" && (
                                                 <Button
                                                     variant="primary"
