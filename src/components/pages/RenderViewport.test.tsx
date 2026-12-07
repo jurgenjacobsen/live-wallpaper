@@ -12,14 +12,12 @@ describe("RenderViewport", () => {
             closeToTray: true,
             theme: "dark",
             dateFormat: "YYYY-MM-DD",
-            renderMode: "snapshot",
             pauseOnFullscreen: true,
             pauseOnBattery: true,
             pauseOnLock: true,
             intervals: {
                 weatherMinutes: 10,
                 currencyMinutes: 60,
-                systemMonitorSeconds: 5,
             },
             weather: {
                 apiKey: "",

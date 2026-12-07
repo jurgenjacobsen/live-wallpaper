@@ -67,9 +67,11 @@ function WidgetCard({
 export function RenderViewport({
     monitorIndex,
     configOverride,
+    forceRefresh = false,
 }: {
     monitorIndex: number;
     configOverride?: AppConfig;
+    forceRefresh?: boolean;
 }) {
     const isPreview = configOverride !== undefined;
     const [fetchedConfig, setFetchedConfig] = useState<AppConfig | null>(null);
@@ -148,7 +150,7 @@ export function RenderViewport({
     useEffect(() => {
         if (!config) return;
         let cancelled = false;
-        void refreshProviders(false);
+        void refreshProviders(forceRefresh);
 
         const activeIntervals: number[] = [];
         if (assignment.widgets.includes("weather")) {
@@ -206,7 +208,7 @@ export function RenderViewport({
             unlistenRefresh?.();
             unlistenConfig?.();
         };
-    }, [config, assignment.widgets, refreshProviders, isPreview]);
+    }, [config, assignment.widgets, refreshProviders, isPreview, forceRefresh]);
 
     useEffect(() => {
         if (isPreview || !loaded || !providersReady) return;

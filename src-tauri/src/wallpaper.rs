@@ -546,7 +546,8 @@ pub fn enumerate_monitors(app: &AppHandle) -> Vec<MonitorInfo> {
                 .unwrap_or_else(|| format!("Display {}", index + 1));
             let size = m.size();
             let pos = m.position();
-            let is_primary = primary_name.as_ref() == Some(&name) || index == 0;
+            let is_primary =
+                primary_name.as_ref() == Some(&name) || (primary_name.is_none() && index == 0);
             MonitorInfo {
                 index,
                 name,
@@ -563,6 +564,11 @@ pub fn enumerate_monitors(app: &AppHandle) -> Vec<MonitorInfo> {
 
 /// Trigger a wallpaper refresh cycle across configured monitors on a background thread.
 pub fn refresh_all(app: &AppHandle) -> Result<(), String> {
+    refresh_all_with_force(app, false)
+}
+
+/// Trigger a wallpaper refresh cycle, optionally forcing fresh provider fetches.
+pub fn refresh_all_with_force(app: &AppHandle, force_providers: bool) -> Result<(), String> {
     if crate::power::get_runtime_state(app).effective_paused {
         log::info!("Skipping wallpaper refresh while paused");
         return Ok(());
@@ -584,7 +590,7 @@ pub fn refresh_all(app: &AppHandle) -> Result<(), String> {
             }
             let _guard = InFlightGuard;
 
-            if let Err(err) = run_refresh_pass(&app_handle) {
+            if let Err(err) = run_refresh_pass(&app_handle, force_providers) {
                 log::error!("Wallpaper refresh failed: {err}");
             }
         })
@@ -593,7 +599,24 @@ pub fn refresh_all(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn run_refresh_pass(app: &AppHandle) -> Result<(), String> {
+fn cleanup_old_renders(renders_dir: &Path, monitor_index: usize, keep_path: &Path) {
+    let prefix = format!("monitor-{monitor_index}-");
+    let Ok(entries) = std::fs::read_dir(renders_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p != keep_path
+            && p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".png"))
+        {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String> {
     let monitors = enumerate_monitors(app);
     let assignments = app
         .state::<AppState>()
@@ -620,6 +643,8 @@ fn run_refresh_pass(app: &AppHandle) -> Result<(), String> {
     }
     let _render_guard = RenderWindowGuard(app);
 
+    let offscreen_pos = offscreen_render_position(&monitors);
+
     for assignment in assignments {
         let Some(monitor) = monitors
             .iter()
@@ -632,9 +657,15 @@ fn run_refresh_pass(app: &AppHandle) -> Result<(), String> {
             continue;
         };
 
-        let output_path = renders_dir.join(format!("monitor-{}.png", monitor.index));
-        capture_monitor_render(app, monitor, &output_path)?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let output_path = renders_dir.join(format!("monitor-{}-{stamp}.png", monitor.index));
+        capture_monitor_render(app, monitor, &output_path, offscreen_pos, force_providers)?;
         host.set_wallpaper(monitor, &output_path)?;
+        // Remove previous renders for this monitor so Windows doesn't cache by identical path.
+        cleanup_old_renders(&renders_dir, monitor.index, &output_path);
         log::info!(
             "Applied wallpaper for monitor {} ({})",
             monitor.index,
@@ -645,10 +676,26 @@ fn run_refresh_pass(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn offscreen_render_position(monitors: &[MonitorInfo]) -> (f64, f64) {
+    let max_right_px = monitors
+        .iter()
+        .map(|m| m.x + m.width as i32)
+        .max()
+        .unwrap_or(1920);
+    let min_scale = monitors
+        .iter()
+        .map(|m| m.scale_factor)
+        .filter(|&s| s > 0.0)
+        .fold(1.0_f64, f64::min);
+    ((max_right_px as f64 / min_scale) + 100.0, 0.0)
+}
+
 fn capture_monitor_render(
     app: &AppHandle,
     monitor: &MonitorInfo,
     output_path: &Path,
+    offscreen_pos: (f64, f64),
+    force_providers: bool,
 ) -> Result<(), String> {
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
     if let Ok(mut waiters) = app.state::<AppState>().render_waiters.lock() {
@@ -663,29 +710,42 @@ fn capture_monitor_render(
     let logical_w = (monitor.width as f64 / scale).max(320.0);
     let logical_h = (monitor.height as f64 / scale).max(240.0);
 
+    let query = format!(
+        "?mode=render&monitor={}{}",
+        monitor.index,
+        if force_providers { "&force=1" } else { "" }
+    );
     let webview = if let Some(existing) = app.get_webview_window("render") {
         let _ = existing.set_size(tauri::LogicalSize::new(logical_w, logical_h));
         existing
-            .eval(format!(
-                "window.location.replace('?mode=render&monitor={}')",
-                monitor.index
-            ))
+            .eval(format!("window.location.replace('{query}')"))
             .map_err(|e| format!("Failed to navigate render window: {e}"))?;
         existing
     } else {
-        let url =
-            WebviewUrl::App(format!("index.html?mode=render&monitor={}", monitor.index).into());
-        WebviewWindowBuilder::new(app, "render", url)
-            .visible(false)
+        let url = WebviewUrl::App(format!("index.html{query}").into());
+        // Windows WebView2 suspends rAF/compositing when visible(false); keep off-screen instead.
+        let builder = WebviewWindowBuilder::new(app, "render", url)
+            .visible(cfg!(target_os = "windows"))
             .decorations(false)
             .skip_taskbar(true)
             .focused(false)
-            .inner_size(logical_w, logical_h)
+            .inner_size(logical_w, logical_h);
+        let builder = if cfg!(target_os = "windows") {
+            builder.position(offscreen_pos.0, offscreen_pos.1)
+        } else {
+            builder
+        };
+        builder
             .build()
             .map_err(|e| format!("Failed to create offscreen render window: {e}"))?
     };
 
-    let _ = ready_rx.recv_timeout(Duration::from_secs(5));
+    if ready_rx.recv_timeout(Duration::from_secs(5)).is_err() {
+        log::warn!(
+            "Render window for monitor {} timed out waiting for ready signal; capturing anyway",
+            monitor.index
+        );
+    }
     // Allow one frame for WebView2 compositor commit before CapturePreview.
     std::thread::sleep(Duration::from_millis(120));
 
@@ -759,5 +819,37 @@ mod tests {
 
         let wayland_unnamed = select_linux_wallpaper_command("sway", true, "", "/tmp/w.png");
         assert_eq!(wayland_unnamed.as_ref().map(|(p, _)| *p), Some("swaybg"));
+    }
+
+    #[test]
+    fn places_offscreen_render_window_past_all_monitors() {
+        let monitors = vec![
+            sample_monitor(0, -1920, 0, 1920, 1080),
+            sample_monitor(1, 0, 0, 2560, 1440),
+        ];
+        let (x, y) = offscreen_render_position(&monitors);
+        assert!(x >= 2660.0);
+        assert_eq!(y, 0.0);
+    }
+
+    #[test]
+    fn cleans_up_previous_renders_only_for_target_monitor() {
+        let dir = std::env::temp_dir().join(format!("live-render-clean-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let old0 = dir.join("monitor-0-100.png");
+        let keep0 = dir.join("monitor-0-200.png");
+        let other1 = dir.join("monitor-1-100.png");
+        std::fs::write(&old0, "a").unwrap();
+        std::fs::write(&keep0, "b").unwrap();
+        std::fs::write(&other1, "c").unwrap();
+
+        cleanup_old_renders(&dir, 0, &keep0);
+
+        assert!(!old0.exists());
+        assert!(keep0.exists());
+        assert!(other1.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

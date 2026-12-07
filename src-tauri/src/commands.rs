@@ -64,7 +64,7 @@ pub fn set_paused(state: State<'_, AppState>, paused: bool) -> bool {
 pub fn refresh_wallpapers(app: AppHandle) -> Result<(), String> {
     log::info!("Manual wallpaper refresh requested");
     let _ = app.emit("providers-refresh", ());
-    wallpaper::refresh_all(&app)
+    wallpaper::refresh_all_with_force(&app, true)
 }
 
 #[tauri::command]

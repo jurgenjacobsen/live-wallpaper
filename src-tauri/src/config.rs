@@ -27,14 +27,6 @@ pub enum WidgetCorner {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-pub enum RenderMode {
-    #[default]
-    Snapshot,
-    Live,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
 pub enum ImageFit {
     #[default]
     Cover,
@@ -174,8 +166,6 @@ pub struct IntervalConfig {
     pub weather_minutes: u32,
     #[serde(default = "default_currency_interval_minutes")]
     pub currency_minutes: u32,
-    #[serde(default = "default_sysmon_seconds")]
-    pub system_monitor_seconds: u32,
 }
 
 fn default_interval_minutes() -> u32 {
@@ -186,16 +176,11 @@ fn default_currency_interval_minutes() -> u32 {
     60
 }
 
-fn default_sysmon_seconds() -> u32 {
-    5
-}
-
 impl Default for IntervalConfig {
     fn default() -> Self {
         Self {
             weather_minutes: default_interval_minutes(),
             currency_minutes: default_currency_interval_minutes(),
-            system_monitor_seconds: default_sysmon_seconds(),
         }
     }
 }
@@ -215,8 +200,6 @@ pub struct AppConfig {
     pub date_format: DateFormat,
     #[serde(default)]
     pub time_format: TimeFormat,
-    #[serde(default)]
-    pub render_mode: RenderMode,
     #[serde(default = "default_true")]
     pub pause_on_fullscreen: bool,
     #[serde(default = "default_true")]
@@ -268,7 +251,6 @@ impl Default for AppConfig {
             theme: default_theme(),
             date_format: DateFormat::default(),
             time_format: TimeFormat::default(),
-            render_mode: RenderMode::Snapshot,
             pause_on_fullscreen: true,
             pause_on_battery: true,
             pause_on_lock: true,
@@ -285,7 +267,6 @@ impl AppConfig {
     /// Normalize whitespace, airport ICAO lists, currency codes, intervals, and deduplicated monitors.
     pub fn normalized(mut self) -> Self {
         self.config_version = CURRENT_CONFIG_VERSION;
-        self.render_mode = RenderMode::Snapshot;
 
         self.weather.api_key = self.weather.api_key.trim().to_string();
         self.weather.city = self.weather.city.trim().to_string();
@@ -331,8 +312,6 @@ impl AppConfig {
             .intervals
             .currency_minutes
             .clamp(MIN_CURRENCY_INTERVAL_MINUTES, 1440);
-        self.intervals.system_monitor_seconds =
-            self.intervals.system_monitor_seconds.clamp(1, 3600);
 
         let clean_path = |p: &str| {
             p.trim()
@@ -385,9 +364,13 @@ impl AppConfig {
             .iter()
             .any(|m| m.widgets.contains(&WallpaperProvider::Weather));
 
-        if uses_weather && (self.weather.api_key.is_empty() || self.weather.city.is_empty()) {
+        let has_owm = !self.weather.api_key.is_empty() && !self.weather.city.is_empty();
+        let has_aviation = !self.weather.airports.is_empty()
+            && (self.weather.enable_metar || self.weather.enable_taf);
+        if uses_weather && !has_owm && !has_aviation {
             return Err(
-                "weather apiKey and city are required when weather is assigned".to_string(),
+                "weather requires either apiKey + city or airports with METAR/TAF enabled"
+                    .to_string(),
             );
         }
 
@@ -425,7 +408,6 @@ mod tests {
             intervals: IntervalConfig {
                 weather_minutes: 5000,
                 currency_minutes: 15,
-                system_monitor_seconds: 0,
             },
             weather: WeatherConfig {
                 airports: " egll , kjfk ,, ".to_string(),
@@ -466,7 +448,6 @@ mod tests {
 
         assert_eq!(cfg.weather.airports, "EGLL,KJFK");
         assert_eq!(cfg.intervals.weather_minutes, 1440);
-        assert_eq!(cfg.intervals.system_monitor_seconds, 1);
         assert_eq!(cfg.monitors.len(), 2);
         assert_eq!(cfg.monitors[0].monitor_index, 0);
         assert_eq!(cfg.monitors[0].icon_safe_margin_px, 480);
@@ -483,5 +464,9 @@ mod tests {
         let mut weather_cfg = AppConfig::default();
         weather_cfg.monitors[0].widgets = vec![WallpaperProvider::Weather];
         assert!(weather_cfg.validate().is_err());
+
+        weather_cfg.weather.airports = "EGLL".to_string();
+        weather_cfg.weather.enable_metar = true;
+        assert!(weather_cfg.validate().is_ok());
     }
 }

@@ -17,14 +17,12 @@ const DEFAULT_CONFIG: AppConfig = {
     theme: "light",
     dateFormat: "FULL",
     timeFormat: "24h",
-    renderMode: "snapshot",
     pauseOnFullscreen: true,
     pauseOnBattery: true,
     pauseOnLock: true,
     intervals: {
         weatherMinutes: 30,
         currencyMinutes: 60,
-        systemMonitorSeconds: 5,
     },
     weather: {
         apiKey: "",
@@ -72,6 +70,7 @@ export function App() {
     const [draft, setDraft] = useState<AppConfig>(DEFAULT_CONFIG);
     const [dirty, setDirty] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
     const [appVersion, setAppVersion] = useState("0.0.1");
     const updater = useUpdater();
 
@@ -102,13 +101,22 @@ export function App() {
     const handleDraftChange = (next: AppConfig) => {
         setDraft(next);
         setDirty(true);
+        setSaveError(null);
     };
 
     const handleSaveAndApply = async () => {
         setSaving(true);
-        await saveConfig({ ...draft, theme });
-        await safeInvoke("refresh_wallpapers");
-        setDirty(false);
+        setSaveError(null);
+        const saved = await saveConfig({ ...draft, theme });
+        if (saved) {
+            await safeInvoke("refresh_wallpapers");
+            setDirty(false);
+        } else if (isTauriRuntime()) {
+            setSaveError(
+                useAppStore.getState().saveError ??
+                    "Could not save settings. Check required fields and try again.",
+            );
+        }
         setSaving(false);
     };
 
@@ -142,6 +150,15 @@ export function App() {
                 />
 
                 <UpdateBanner updater={updater} />
+
+                {saveError && (
+                    <div
+                        role="alert"
+                        className="mx-4 sm:mx-6 mt-3 px-3 py-2 rounded-sm border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300"
+                    >
+                        {saveError}
+                    </div>
+                )}
 
                 <main className="flex-1 flex flex-col p-4 sm:p-6 w-full overflow-y-auto min-h-0">
                     {tab === "workspace" && (

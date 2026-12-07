@@ -197,10 +197,12 @@ pub fn run() {
         .setup(|app| {
             let log_dir = get_log_dir(app.handle());
             prune_old_logs(&log_dir, 14);
-            let _ = log::set_boxed_logger(Box::new(DailyFileLogger {
+            if let Err(e) = log::set_boxed_logger(Box::new(DailyFileLogger {
                 log_dir: log_dir.clone(),
                 write_lock: Mutex::new(()),
-            }));
+            })) {
+                eprintln!("Failed to initialize file logger: {e}");
+            }
             log::set_max_level(log::LevelFilter::Info);
 
             #[cfg(unix)]
@@ -247,6 +249,7 @@ pub fn run() {
                         Ok(g) => g,
                         Err(_) => return,
                     };
+                    let mut consecutive_zero_ticks: u32 = 0;
                     loop {
                         let cfg = state
                             .config
@@ -255,6 +258,7 @@ pub fn run() {
                             .unwrap_or_default();
                         match providers::next_expiration_delay(&ticker_app, &cfg) {
                             None => {
+                                consecutive_zero_ticks = 0;
                                 // No API widgets assigned; sleep until config changes.
                                 guard = match cvar.wait(guard) {
                                     Ok(g) => g,
@@ -262,6 +266,7 @@ pub fn run() {
                                 };
                             }
                             Some(delay) if !delay.is_zero() => {
+                                consecutive_zero_ticks = 0;
                                 let (g, _) = match cvar.wait_timeout(guard, delay) {
                                     Ok(res) => res,
                                     Err(_) => return,
@@ -272,15 +277,18 @@ pub fn run() {
                                 if !power::get_runtime_state(&ticker_app).effective_paused {
                                     log::info!("Provider cache expired — refreshing wallpapers");
                                     let _ = wallpaper::refresh_all(&ticker_app);
-                                    // Brief cooldown while async refresh updates cache on disk.
+                                    // Back off to 5m if cache stayed empty/expired across consecutive ticks.
+                                    let wait_secs = if consecutive_zero_ticks == 0 { 10 } else { 300 };
+                                    consecutive_zero_ticks = consecutive_zero_ticks.saturating_add(1);
                                     let (g, _) = match cvar
-                                        .wait_timeout(guard, std::time::Duration::from_secs(10))
+                                        .wait_timeout(guard, std::time::Duration::from_secs(wait_secs))
                                     {
                                         Ok(res) => res,
                                         Err(_) => return,
                                     };
                                     guard = g;
                                 } else {
+                                    consecutive_zero_ticks = 0;
                                     let (g, _) = match cvar
                                         .wait_timeout(guard, std::time::Duration::from_secs(60))
                                     {
@@ -337,7 +345,7 @@ pub fn run() {
                     }
                     "refresh" => {
                         log::info!("Tray: Refresh Wallpapers requested");
-                        let _ = wallpaper::refresh_all(app);
+                        let _ = wallpaper::refresh_all_with_force(app, true);
                     }
                     "startup" => {
                         let state = app.state::<AppState>();
@@ -485,6 +493,31 @@ mod tests {
     fn formats_log_line_with_level_and_message() {
         let line = DailyFileLogger::format_line(log::Level::Info, format_args!("hello {}", 42));
         assert!(line.contains("] [INFO] hello 42"));
+    }
+
+    #[test]
+    fn daily_logger_writes_to_todays_log_file() {
+        use log::Log;
+        let dir = std::env::temp_dir().join(format!("live-log-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let logger = DailyFileLogger {
+            log_dir: dir.clone(),
+            write_lock: std::sync::Mutex::new(()),
+        };
+        let record = log::Record::builder()
+            .args(format_args!("logger works"))
+            .level(log::Level::Info)
+            .target("live_wallpaper_lib::test")
+            .build();
+        logger.log(&record);
+
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let content =
+            std::fs::read_to_string(dir.join(format!("live-wallpaper-{today}.log"))).unwrap();
+        assert!(content.contains("[INFO] logger works"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

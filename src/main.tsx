@@ -13,12 +13,16 @@ document.addEventListener("contextmenu", (e) => {
 const params = new URLSearchParams(window.location.search);
 const mode = params.get("mode");
 const monitorIndex = Number(params.get("monitor") ?? 0) || 0;
+const forceRefresh = params.get("force") === "1";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
         <ErrorBoundary fallbackTitle="Live Wallpaper encountered an unexpected error">
             {mode === "render" ? (
-                <RenderViewport monitorIndex={monitorIndex} />
+                <RenderViewport
+                    monitorIndex={monitorIndex}
+                    forceRefresh={forceRefresh}
+                />
             ) : mode === "identify" ? (
                 <button
                     type="button"

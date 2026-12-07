@@ -8,8 +8,6 @@ export type WidgetCorner =
     | "bottom-center"
     | "bottom-right";
 
-export type RenderMode = "snapshot" | "live";
-
 export type ImageFit = "cover" | "contain";
 
 export type DateFormat = "FULL" | "DD-MM-YYYY" | "YYYY-MM-DD";
@@ -51,7 +49,6 @@ export interface CurrencyConfig {
 export interface IntervalConfig {
     weatherMinutes: number;
     currencyMinutes: number;
-    systemMonitorSeconds: number;
 }
 
 export interface AppConfig {
@@ -61,7 +58,6 @@ export interface AppConfig {
     theme: "light" | "dark";
     dateFormat?: DateFormat;
     timeFormat?: TimeFormat;
-    renderMode: RenderMode;
     pauseOnFullscreen: boolean;
     pauseOnBattery: boolean;
     pauseOnLock: boolean;

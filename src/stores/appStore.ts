@@ -6,10 +6,12 @@ import type { AppConfig, MonitorInfo } from "@/types/config";
 export async function safeInvoke<T>(
     cmd: string,
     args?: Record<string, unknown>,
+    onError?: (message: string) => void,
 ): Promise<T | null> {
     try {
         return await invoke<T>(cmd, args);
-    } catch {
+    } catch (err) {
+        onError?.(err instanceof Error ? err.message : String(err));
         return null;
     }
 }
@@ -20,6 +22,7 @@ interface AppState {
     monitors: MonitorInfo[];
     paused: boolean;
     loading: boolean;
+    saveError: string | null;
     setTheme: (theme: "light" | "dark") => void;
     loadInitialState: () => Promise<void>;
     saveConfig: (next: AppConfig) => Promise<AppConfig | null>;
@@ -35,6 +38,7 @@ export const useAppStore = create<AppState>()(
             monitors: [],
             paused: false,
             loading: false,
+            saveError: null,
             setTheme: (theme) => {
                 if (typeof document !== "undefined") {
                     document.documentElement.classList.toggle(
@@ -59,11 +63,16 @@ export const useAppStore = create<AppState>()(
                 });
             },
             saveConfig: async (next) => {
-                const saved = await safeInvoke<AppConfig>("save_config", {
-                    newConfig: next,
-                });
-                set({ config: saved ?? next });
-                return saved ?? next;
+                set({ saveError: null });
+                const saved = await safeInvoke<AppConfig>(
+                    "save_config",
+                    { newConfig: next },
+                    (msg) => set({ saveError: msg }),
+                );
+                if (saved) {
+                    set({ config: saved });
+                }
+                return saved;
             },
             togglePaused: async () => {
                 const next = !get().paused;

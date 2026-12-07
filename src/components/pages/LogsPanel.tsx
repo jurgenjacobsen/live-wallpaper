@@ -8,13 +8,26 @@ export function LogsPanel() {
     const [selectedFile, setSelectedFile] = useState<string>("");
     const [content, setContent] = useState<string>("");
 
+    const loadContent = useCallback(async (file: string) => {
+        const text = await safeInvoke<string>("get_log_file_content", {
+            fileName: file,
+        });
+        setContent(text ?? "");
+    }, []);
+
     const loadFiles = useCallback(async () => {
         const list = (await safeInvoke<string[]>("list_log_files")) ?? [];
         setFiles(list);
-        if (list.length > 0 && !selectedFile) {
-            setSelectedFile(list[0]);
+        const target =
+            selectedFile && list.includes(selectedFile)
+                ? selectedFile
+                : (list[0] ?? "");
+        if (target && target !== selectedFile) {
+            setSelectedFile(target);
+        } else if (target) {
+            await loadContent(target);
         }
-    }, [selectedFile]);
+    }, [selectedFile, loadContent]);
 
     useEffect(() => {
         void loadFiles();
@@ -22,12 +35,8 @@ export function LogsPanel() {
 
     useEffect(() => {
         if (!selectedFile) return;
-        void safeInvoke<string>("get_log_file_content", {
-            fileName: selectedFile,
-        }).then((text) => {
-            setContent(text ?? "");
-        });
-    }, [selectedFile]);
+        void loadContent(selectedFile);
+    }, [selectedFile, loadContent]);
 
     return (
         <section className="rounded-md border border-[#ebebeb] dark:border-geist-hairline bg-white dark:bg-geist-card p-5 space-y-4">
