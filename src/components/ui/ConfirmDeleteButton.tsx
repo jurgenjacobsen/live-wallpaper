@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Trash2 } from "lucide-react";
-import { Tooltip } from "./Tooltip";
+import { Tooltip, type TooltipPlacement } from "./Tooltip";
 
 export interface ConfirmDeleteButtonProps {
     /** Callback fired when user confirms the destructive action */
@@ -21,6 +21,8 @@ export interface ConfirmDeleteButtonProps {
     className?: string;
     /** Disabled state */
     disabled?: boolean;
+    /** Placement of the tooltip */
+    tooltipPlacement?: TooltipPlacement;
 }
 
 /**
@@ -38,6 +40,7 @@ export const ConfirmDeleteButton: React.FC<ConfirmDeleteButtonProps> = ({
     variant = label ? "button" : "icon",
     className = "",
     disabled = false,
+    tooltipPlacement = "auto",
 }) => {
     const [isConfirming, setIsConfirming] = useState(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -103,6 +106,7 @@ export const ConfirmDeleteButton: React.FC<ConfirmDeleteButtonProps> = ({
     return (
         <Tooltip
             content={isConfirming ? confirmTitle : title}
+            placement={tooltipPlacement}
             disabled={disabled}
         >
             <button

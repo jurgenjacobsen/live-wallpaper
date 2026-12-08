@@ -444,55 +444,142 @@ export function ProviderSettings({
                                         </Tooltip>
                                     </div>
                                 </SettingRow>
-                                <SettingRow
-                                    title="Aviation Weather (METAR / TAF)"
-                                    description="Enable ICAO METAR and TAF reports from aviationweather.gov (comma-separated)."
-                                >
-                                    <div className="flex flex-wrap items-center gap-3 w-full @xl:w-72">
-                                        <Checkbox
-                                            checked={draft.weather.enableMetar}
-                                            onChange={(checked) =>
-                                                onChange({
-                                                    ...draft,
-                                                    weather: {
-                                                        ...draft.weather,
-                                                        enableMetar: checked,
-                                                    },
-                                                })
-                                            }
-                                            label="METAR"
-                                        />
-                                        <Checkbox
-                                            checked={draft.weather.enableTaf}
-                                            onChange={(checked) =>
-                                                onChange({
-                                                    ...draft,
-                                                    weather: {
-                                                        ...draft.weather,
-                                                        enableTaf: checked,
-                                                    },
-                                                })
-                                            }
-                                            label="TAF"
-                                        />
-                                        <input
-                                            type="text"
-                                            placeholder="ICAO (e.g. EGLL)"
-                                            value={draft.weather.airports}
-                                            onChange={(e) =>
-                                                onChange({
-                                                    ...draft,
-                                                    weather: {
-                                                        ...draft.weather,
-                                                        airports:
-                                                            e.target.value,
-                                                    },
-                                                })
-                                            }
-                                            className="flex-1 min-w-30 h-8 px-2.5 rounded-sm border border-[#ebebeb] dark:border-geist-hairline bg-white dark:bg-geist-surface text-xs"
-                                        />
+                                <div className="p-4 sm:p-5 space-y-3">
+                                    <div className="flex flex-col @xl:flex-row @xl:items-center justify-between gap-3">
+                                        <div className="space-y-1 max-w-xl">
+                                            <h3 className="text-xs sm:text-sm font-medium text-neutral-900 dark:text-white">
+                                                Aviation Weather (METAR / TAF)
+                                            </h3>
+                                            <p className="text-xs text-neutral-500 dark:text-geist-muted leading-relaxed">
+                                                Enable ICAO METAR and TAF
+                                                reports from
+                                                aviationweather.gov.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-3 shrink-0">
+                                            <Checkbox
+                                                checked={
+                                                    draft.weather.enableMetar
+                                                }
+                                                onChange={(checked) =>
+                                                    onChange({
+                                                        ...draft,
+                                                        weather: {
+                                                            ...draft.weather,
+                                                            enableMetar:
+                                                                checked,
+                                                        },
+                                                    })
+                                                }
+                                                label="METAR"
+                                            />
+                                            <Checkbox
+                                                checked={
+                                                    draft.weather.enableTaf
+                                                }
+                                                onChange={(checked) =>
+                                                    onChange({
+                                                        ...draft,
+                                                        weather: {
+                                                            ...draft.weather,
+                                                            enableTaf: checked,
+                                                        },
+                                                    })
+                                                }
+                                                label="TAF"
+                                            />
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                onClick={() => {
+                                                    const current = draft
+                                                        .weather.airports
+                                                        ? draft.weather.airports.split(
+                                                              ",",
+                                                          )
+                                                        : [""];
+                                                    onChange({
+                                                        ...draft,
+                                                        weather: {
+                                                            ...draft.weather,
+                                                            airports: [
+                                                                ...current,
+                                                                "",
+                                                            ].join(","),
+                                                        },
+                                                    });
+                                                }}
+                                            >
+                                                <Plus className="w-3.5 h-3.5" />
+                                                <span>Add Airport</span>
+                                            </Button>
+                                        </div>
                                     </div>
-                                </SettingRow>
+                                    <div className="space-y-2 pt-1">
+                                        {(draft.weather.airports
+                                            ? draft.weather.airports.split(",")
+                                            : [""]
+                                        ).map((airport, idx, arr) => (
+                                            <div
+                                                key={idx}
+                                                className="flex items-center gap-2"
+                                            >
+                                                <input
+                                                    type="text"
+                                                    aria-label={`Airport ICAO ${idx + 1}`}
+                                                    placeholder="ICAO (e.g. EGLL)"
+                                                    value={airport}
+                                                    onChange={(e) => {
+                                                        const next = [...arr];
+                                                        next[idx] =
+                                                            e.target.value
+                                                                .trim()
+                                                                .toUpperCase();
+                                                        onChange({
+                                                            ...draft,
+                                                            weather: {
+                                                                ...draft.weather,
+                                                                airports:
+                                                                    next.join(
+                                                                        ",",
+                                                                    ),
+                                                            },
+                                                        });
+                                                    }}
+                                                    className="flex-1 h-8 px-2.5 rounded-sm border border-[#ebebeb] dark:border-geist-hairline bg-white dark:bg-geist-surface text-xs"
+                                                />
+                                                {arr.length > 1 && (
+                                                    <ConfirmDeleteButton
+                                                        title={
+                                                            airport
+                                                                ? `Remove ${airport}`
+                                                                : `Remove airport ${idx + 1}`
+                                                        }
+                                                        tooltipPlacement="bottom"
+                                                        onConfirm={() => {
+                                                            const next =
+                                                                arr.filter(
+                                                                    (_, i) =>
+                                                                        i !==
+                                                                        idx,
+                                                                );
+                                                            onChange({
+                                                                ...draft,
+                                                                weather: {
+                                                                    ...draft.weather,
+                                                                    airports:
+                                                                        next.join(
+                                                                            ",",
+                                                                        ),
+                                                                },
+                                                            });
+                                                        }}
+                                                    />
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
                                 <SettingRow
                                     title="Update Interval"
                                     description="How often weather and aviation data are refreshed before re-rendering wallpapers."
@@ -626,6 +713,7 @@ export function ProviderSettings({
                                                                     ? `Remove ${target}`
                                                                     : `Remove currency ${idx + 1}`
                                                             }
+                                                            tooltipPlacement="bottom"
                                                             onConfirm={() => {
                                                                 const next =
                                                                     draft.currency.targets.filter(
