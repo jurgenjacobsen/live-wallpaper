@@ -488,6 +488,18 @@ async fn fetch_weather_remote(config: &AppConfig) -> Result<WeatherData, String>
         return Err("Configure an OpenWeatherMap API key or ICAO airports".to_string());
     }
 
+    let mut ordered_aviation = Vec::with_capacity(aviation_map.len());
+    for code in airports
+        .split(',')
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(report) = aviation_map.remove(&code) {
+            ordered_aviation.push(report);
+        }
+    }
+    ordered_aviation.extend(aviation_map.into_values());
+
     Ok(WeatherData {
         city: config.weather.city.clone(),
         units: config.weather.units.clone(),
@@ -497,7 +509,7 @@ async fn fetch_weather_remote(config: &AppConfig) -> Result<WeatherData, String>
         condition,
         icon_code,
         forecast,
-        aviation: aviation_map.into_values().collect(),
+        aviation: ordered_aviation,
         fetched_at: Utc::now().to_rfc3339(),
     })
 }
