@@ -71,7 +71,9 @@ export function WeatherWidget({
                         {weather?.city || config?.weather.city || "London"}
                     </div>
                     <div className="text-[13px] text-sky-200/90 mt-0.5">
-                        {weather?.condition || "Waiting for sync"}
+                        {weather
+                            ? weather.condition || "Aviation Weather"
+                            : "Waiting for sync"}
                     </div>
                     <div className="text-[11px] text-slate-300/75 mt-1">
                         {formatUpdatedAt(

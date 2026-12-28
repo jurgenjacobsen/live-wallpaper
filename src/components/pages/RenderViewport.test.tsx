@@ -114,4 +114,95 @@ describe("RenderViewport", () => {
 
         spy.mockRestore();
     });
+
+    it("waits for background image load before notifying render ready and forwards cacheOnly", async () => {
+        const mockConfig: AppConfig = {
+            configVersion: 3,
+            runOnStartup: false,
+            closeToTray: true,
+            theme: "light",
+            pauseOnFullscreen: true,
+            pauseOnBattery: true,
+            pauseOnLock: true,
+            intervals: { weatherMinutes: 10, currencyMinutes: 60 },
+            weather: {
+                apiKey: "k",
+                city: "Oslo",
+                units: "metric",
+                corner: "top-right",
+                backgroundImagePath: "",
+                imageFit: "cover",
+                enableMetar: false,
+                enableTaf: false,
+                airports: "",
+            },
+            currency: { baseCurrency: "EUR", targets: ["USD"] },
+            monitors: [
+                {
+                    monitorIndex: 0,
+                    widgets: ["weather"],
+                    widgetPositions: [],
+                    stackWidgets: true,
+                    iconSafeMarginPx: 160,
+                    backgroundImagePath: "https://example.com/wallpaper.png",
+                },
+            ],
+        };
+
+        const spy = vi
+            .spyOn(appStore, "safeInvoke")
+            .mockImplementation(async (cmd) => {
+                if (cmd === "get_config") return mockConfig;
+                if (cmd === "fetch_weather") {
+                    return {
+                        city: "Oslo",
+                        units: "metric",
+                        temp: 10,
+                        condition: "Clear",
+                        forecast: [],
+                        aviation: [],
+                        fetchedAt: "2026-12-02T11:02:00Z",
+                    };
+                }
+                return null;
+            });
+
+        const { container } = render(
+            <RenderViewport monitorIndex={0} cacheOnly />,
+        );
+
+        await waitFor(() => {
+            expect(spy).toHaveBeenCalledWith("fetch_weather", {
+                force: false,
+                cacheOnly: true,
+            });
+        });
+
+        const bgImg = container.querySelector(
+            'img[src="https://example.com/wallpaper.png"]',
+        ) as HTMLImageElement;
+        expect(bgImg).toBeTruthy();
+
+        // Must not notify ready before background image finishes loading.
+        await new Promise((r) => setTimeout(r, 50));
+        expect(spy).not.toHaveBeenCalledWith("notify_render_ready", {
+            monitorIndex: 0,
+        });
+
+        // Fire load on both bg image and weather icon so readiness completes.
+        Object.defineProperty(bgImg, "naturalWidth", { value: 1920 });
+        bgImg.dispatchEvent(new Event("load"));
+        const iconImg = container.querySelector(
+            'img[src*="openweathermap.org"]',
+        );
+        iconImg?.dispatchEvent(new Event("load"));
+
+        await waitFor(() => {
+            expect(spy).toHaveBeenCalledWith("notify_render_ready", {
+                monitorIndex: 0,
+            });
+        });
+
+        spy.mockRestore();
+    });
 });

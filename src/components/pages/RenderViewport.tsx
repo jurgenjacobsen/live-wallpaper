@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { CurrencyWidget } from "@/components/widgets/CurrencyWidget";
@@ -64,16 +64,58 @@ function WidgetCard({
     return null;
 }
 
+type ImageWaitResult = "loaded" | "error" | "timeout";
+
+function waitForImage(
+    img: HTMLImageElement,
+    timeoutMs: number,
+): Promise<ImageWaitResult> {
+    const finishDecode = (): Promise<ImageWaitResult> =>
+        typeof img.decode === "function"
+            ? img
+                  .decode()
+                  .then(() => "loaded" as const)
+                  .catch(() => "loaded" as const)
+            : Promise.resolve("loaded");
+
+    if (img.complete) {
+        return img.naturalWidth > 0 ? finishDecode() : Promise.resolve("error");
+    }
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const done = (result: ImageWaitResult) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            img.removeEventListener("load", onLoad);
+            img.removeEventListener("error", onError);
+            resolve(result);
+        };
+        const onLoad = () => {
+            void finishDecode().then(done);
+        };
+        const onError = () => done("error");
+        const timer = setTimeout(() => done("timeout"), timeoutMs);
+        img.addEventListener("load", onLoad);
+        img.addEventListener("error", onError);
+    });
+}
+
 export function RenderViewport({
     monitorIndex,
     configOverride,
     forceRefresh = false,
+    cacheOnly = false,
 }: {
     monitorIndex: number;
     configOverride?: AppConfig;
     forceRefresh?: boolean;
+    cacheOnly?: boolean;
 }) {
     const isPreview = configOverride !== undefined;
+    const viewportRef = useRef<HTMLDivElement | null>(null);
+    const bgImgRef = useRef<HTMLImageElement | null>(null);
     const [fetchedConfig, setFetchedConfig] = useState<AppConfig | null>(null);
     const [weather, setWeather] = useState<WeatherData | null>(null);
     const [currency, setCurrency] = useState<CurrencyData | null>(null);
@@ -119,29 +161,25 @@ export function RenderViewport({
     }, [config, monitorIndex]);
 
     const refreshProviders = useCallback(
-        async (force = false) => {
+        async (force = false, readCacheOnly = false) => {
             if (!config) return;
             const needed = new Set<WallpaperProvider>(assignment.widgets);
-            const tasks: Promise<void>[] = [];
-            if (needed.has("weather")) {
-                tasks.push(
-                    safeInvoke<WeatherData>("fetch_weather", { force }).then(
-                        (d) => {
-                            if (d) setWeather(d);
-                        },
-                    ),
-                );
-            }
-            if (needed.has("currency")) {
-                tasks.push(
-                    safeInvoke<CurrencyData>("fetch_currency", { force }).then(
-                        (d) => {
-                            if (d) setCurrency(d);
-                        },
-                    ),
-                );
-            }
-            await Promise.allSettled(tasks);
+            const [weatherData, currencyData] = await Promise.all([
+                needed.has("weather")
+                    ? safeInvoke<WeatherData>("fetch_weather", {
+                          force,
+                          cacheOnly: readCacheOnly,
+                      })
+                    : Promise.resolve(null),
+                needed.has("currency")
+                    ? safeInvoke<CurrencyData>("fetch_currency", {
+                          force,
+                          cacheOnly: readCacheOnly,
+                      })
+                    : Promise.resolve(null),
+            ]);
+            if (weatherData) setWeather(weatherData);
+            if (currencyData) setCurrency(currencyData);
             setProvidersReady(true);
         },
         [config, assignment.widgets],
@@ -150,7 +188,7 @@ export function RenderViewport({
     useEffect(() => {
         if (!config) return;
         let cancelled = false;
-        void refreshProviders(forceRefresh);
+        void refreshProviders(forceRefresh, cacheOnly);
 
         const activeIntervals: number[] = [];
         if (assignment.widgets.includes("weather")) {
@@ -165,7 +203,7 @@ export function RenderViewport({
             isPreview && activeIntervals.length > 0
                 ? setInterval(
                       () => {
-                          if (!cancelled) void refreshProviders(false);
+                          if (!cancelled) void refreshProviders(false, false);
                       },
                       Math.min(...activeIntervals) * 60_000,
                   )
@@ -173,29 +211,20 @@ export function RenderViewport({
 
         let unlistenRefresh: (() => void) | undefined;
         let unlistenConfig: (() => void) | undefined;
-        if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        if (
+            isPreview &&
+            typeof window !== "undefined" &&
+            "__TAURI_INTERNALS__" in window
+        ) {
             void listen("providers-refresh", () => {
-                if (!cancelled) void refreshProviders(true);
+                if (!cancelled) void refreshProviders(true, false);
             }).then((fn) => {
                 if (cancelled) fn();
                 else unlistenRefresh = fn;
             });
             void listen("config-updated", () => {
                 if (cancelled) return;
-                if (!isPreview) {
-                    void safeInvoke<AppConfig>("get_config").then((cfg) => {
-                        if (!cancelled && cfg) {
-                            setFetchedConfig(cfg);
-                            if (typeof document !== "undefined") {
-                                document.documentElement.classList.toggle(
-                                    "dark",
-                                    cfg.theme === "dark",
-                                );
-                            }
-                        }
-                    });
-                }
-                void refreshProviders(true);
+                void refreshProviders(true, false);
             }).then((fn) => {
                 if (cancelled) fn();
                 else unlistenConfig = fn;
@@ -208,15 +237,14 @@ export function RenderViewport({
             unlistenRefresh?.();
             unlistenConfig?.();
         };
-    }, [config, assignment.widgets, refreshProviders, isPreview, forceRefresh]);
-
-    useEffect(() => {
-        if (isPreview || !loaded || !providersReady) return;
-        const id = requestAnimationFrame(() => {
-            void safeInvoke("notify_render_ready", { monitorIndex });
-        });
-        return () => cancelAnimationFrame(id);
-    }, [isPreview, loaded, providersReady, monitorIndex]);
+    }, [
+        config,
+        assignment.widgets,
+        refreshProviders,
+        isPreview,
+        forceRefresh,
+        cacheOnly,
+    ]);
 
     const rawBgPath =
         assignment.backgroundImagePath ??
@@ -235,6 +263,74 @@ export function RenderViewport({
             return "";
         }
     }, [bgPath]);
+
+    useEffect(() => {
+        if (isPreview || !loaded || !providersReady) return;
+        let cancelled = false;
+        let raf1 = 0;
+        let raf2 = 0;
+
+        void (async () => {
+            const bgImg = bgImgRef.current;
+            const bgPromise =
+                bgUrl && bgImg ? waitForImage(bgImg, 10_000) : null;
+            const extraImgs = Array.from(
+                viewportRef.current?.querySelectorAll("img") ?? [],
+            ).filter((img) => img !== bgImg);
+            const extraPromise =
+                extraImgs.length > 0
+                    ? Promise.allSettled(
+                          extraImgs.map((img) => waitForImage(img, 3_000)),
+                      )
+                    : null;
+
+            if (bgPromise) {
+                const bgStatus = await bgPromise;
+                if (cancelled) return;
+                if (bgStatus === "timeout") {
+                    // Let Rust abort this capture rather than snapshotting an unpainted screen.
+                    return;
+                }
+                if (bgStatus === "error") {
+                    void safeInvoke("log_client_message", {
+                        level: "warn",
+                        message: `Background image failed to load: ${bgPath}`,
+                        context: "render-viewport",
+                    });
+                }
+            }
+
+            if (extraPromise) {
+                await extraPromise;
+                if (cancelled) return;
+            }
+
+            if (typeof document !== "undefined" && document.fonts?.ready) {
+                await Promise.race([
+                    document.fonts.ready.catch(() => {}),
+                    new Promise((r) => setTimeout(r, 2_000)),
+                ]);
+                if (cancelled) return;
+            }
+
+            // Wait two animation frames so Blink commits paint of decoded images before capture.
+            raf1 = requestAnimationFrame(() => {
+                raf2 = requestAnimationFrame(() => {
+                    if (!cancelled) {
+                        void safeInvoke("notify_render_ready", {
+                            monitorIndex,
+                        });
+                    }
+                });
+            });
+        })();
+
+        return () => {
+            cancelled = true;
+            cancelAnimationFrame(raf1);
+            cancelAnimationFrame(raf2);
+        };
+    }, [isPreview, loaded, providersReady, monitorIndex, bgUrl, bgPath]);
 
     const widgetsByCorner = useMemo(() => {
         const grouped: Record<WidgetCorner, WallpaperProvider[]> = {
@@ -257,11 +353,13 @@ export function RenderViewport({
 
     return (
         <div
+            ref={viewportRef}
             data-testid="render-viewport"
             className={`relative ${isPreview ? "w-full h-full" : "w-screen h-screen"} overflow-hidden bg-neutral-50 dark:bg-black text-ink dark:text-geist-foreground select-none`}
         >
             {bgUrl && (
                 <img
+                    ref={bgImgRef}
                     src={bgUrl}
                     alt=""
                     className={`absolute inset-0 w-full h-full ${

@@ -14,6 +14,7 @@ const params = new URLSearchParams(window.location.search);
 const mode = params.get("mode");
 const monitorIndex = Number(params.get("monitor") ?? 0) || 0;
 const forceRefresh = params.get("force") === "1";
+const cacheOnly = params.get("cached") === "1";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -22,6 +23,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 <RenderViewport
                     monitorIndex={monitorIndex}
                     forceRefresh={forceRefresh}
+                    cacheOnly={cacheOnly}
                 />
             ) : mode === "identify" ? (
                 <button

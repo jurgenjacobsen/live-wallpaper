@@ -151,9 +151,17 @@ pub async fn fetch_weather(
     app: AppHandle,
     state: State<'_, AppState>,
     force: Option<bool>,
+    cache_only: Option<bool>,
 ) -> Result<WeatherData, String> {
     let config = state.config.lock().map(|c| c.clone()).unwrap_or_default();
-    providers::fetch_weather(&app, &config, &state.providers, force.unwrap_or(false)).await
+    providers::fetch_weather(
+        &app,
+        &config,
+        &state.providers,
+        force.unwrap_or(false),
+        cache_only.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -161,9 +169,17 @@ pub async fn fetch_currency(
     app: AppHandle,
     state: State<'_, AppState>,
     force: Option<bool>,
+    cache_only: Option<bool>,
 ) -> Result<CurrencyData, String> {
     let config = state.config.lock().map(|c| c.clone()).unwrap_or_default();
-    providers::fetch_currency(&app, &config, &state.providers, force.unwrap_or(false)).await
+    providers::fetch_currency(
+        &app,
+        &config,
+        &state.providers,
+        force.unwrap_or(false),
+        cache_only.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]

@@ -167,7 +167,13 @@ fn read_cache<T: DeserializeOwned>(cache_dir: &Path, name: &str) -> Option<T> {
 fn write_cache<T: Serialize>(cache_dir: &Path, name: &str, data: &T) {
     let _ = std::fs::create_dir_all(cache_dir);
     if let Ok(json) = serde_json::to_string_pretty(data) {
-        let _ = std::fs::write(cache_dir.join(format!("{name}.json")), json);
+        let target = cache_dir.join(format!("{name}.json"));
+        let stamp = Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let tmp = cache_dir.join(format!("{name}.{}.{stamp}.tmp", std::process::id()));
+        if std::fs::write(&tmp, &json).is_ok() && std::fs::rename(&tmp, &target).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::write(&target, &json);
+        }
     }
 }
 
@@ -196,9 +202,13 @@ pub async fn fetch_weather(
     config: &AppConfig,
     state: &ProviderState,
     force: bool,
+    cache_only: bool,
 ) -> Result<WeatherData, String> {
     let cache_dir = get_app_data_dir(app).join("cache");
     let cached = read_cache::<WeatherData>(&cache_dir, "weather");
+    if cache_only {
+        return cached.ok_or_else(|| "No cached weather data".to_string());
+    }
     if let Some(ref data) = cached {
         if should_use_cache(&data.fetched_at, config.intervals.weather_minutes, force) {
             update_status(state, "weather", Some(data.fetched_at.clone()), None, true);
@@ -295,7 +305,139 @@ pub fn summarize_daily_forecast(items: &[RawForecastItem]) -> Vec<ForecastPoint>
 }
 
 async fn fetch_weather_remote(config: &AppConfig) -> Result<WeatherData, String> {
+    #[derive(Deserialize)]
+    struct OwmCurrent {
+        main: OwmMain,
+        #[serde(default)]
+        wind: Option<OwmWind>,
+        #[serde(default)]
+        weather: Vec<OwmDesc>,
+    }
+    #[derive(Deserialize)]
+    struct OwmMain {
+        temp: f64,
+        #[serde(default)]
+        temp_min: Option<f64>,
+        #[serde(default)]
+        temp_max: Option<f64>,
+        #[serde(default)]
+        humidity: Option<u32>,
+    }
+    #[derive(Deserialize)]
+    struct OwmWind {
+        #[serde(default)]
+        speed: f64,
+    }
+    #[derive(Deserialize)]
+    struct OwmDesc {
+        main: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        icon: String,
+    }
+    #[derive(Deserialize)]
+    struct OwmForecast {
+        list: Vec<OwmForecastItem>,
+    }
+    #[derive(Deserialize)]
+    struct OwmForecastItem {
+        dt_txt: String,
+        main: OwmMain,
+        #[serde(default)]
+        weather: Vec<OwmDesc>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RawMetar {
+        icao_id: String,
+        #[serde(default)]
+        flt_cat: String,
+        #[serde(default)]
+        raw_ob: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RawTaf {
+        icao_id: String,
+        #[serde(default, rename = "rawTAF")]
+        raw_taf: String,
+    }
+
     let client = http_client()?;
+    let api_key = config.weather.api_key.trim();
+    let city = config.weather.city.as_str();
+    let units = config.weather.units.as_str();
+    let fetch_owm = !api_key.is_empty() && !city.trim().is_empty();
+    let airports = config.weather.airports.trim();
+    let fetch_metar = !airports.is_empty() && config.weather.enable_metar;
+    let fetch_taf = !airports.is_empty() && config.weather.enable_taf;
+
+    let owm_current_fut = async {
+        if !fetch_owm {
+            return Ok(None);
+        }
+        let resp = client
+            .get("https://api.openweathermap.org/data/2.5/weather")
+            .query(&[("q", city), ("units", units), ("appid", api_key)])
+            .send()
+            .await
+            .map_err(|e| format!("OpenWeatherMap request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("OpenWeatherMap HTTP {}", resp.status()));
+        }
+        resp.json::<OwmCurrent>()
+            .await
+            .map(Some)
+            .map_err(|e| format!("OpenWeatherMap parse failed: {e}"))
+    };
+
+    let owm_forecast_fut = async {
+        if !fetch_owm {
+            return None;
+        }
+        let resp = client
+            .get("https://api.openweathermap.org/data/2.5/forecast")
+            .query(&[("q", city), ("units", units), ("appid", api_key)])
+            .send()
+            .await
+            .ok()?;
+        resp.json::<OwmForecast>().await.ok()
+    };
+
+    let metar_fut = async {
+        if !fetch_metar {
+            return Vec::new();
+        }
+        match client
+            .get("https://aviationweather.gov/api/data/metar")
+            .query(&[("ids", airports), ("format", "json")])
+            .send()
+            .await
+        {
+            Ok(resp) => resp.json::<Vec<RawMetar>>().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    };
+
+    let taf_fut = async {
+        if !fetch_taf {
+            return Vec::new();
+        }
+        match client
+            .get("https://aviationweather.gov/api/data/taf")
+            .query(&[("ids", airports), ("format", "json")])
+            .send()
+            .await
+        {
+            Ok(resp) => resp.json::<Vec<RawTaf>>().await.unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    };
+
+    let (current_res, forecast_opt, metars, tafs) =
+        tokio::join!(owm_current_fut, owm_forecast_fut, metar_fut, taf_fut);
+
     let mut temp = None;
     let mut humidity = None;
     let mut wind_speed = None;
@@ -303,68 +445,7 @@ async fn fetch_weather_remote(config: &AppConfig) -> Result<WeatherData, String>
     let mut icon_code = String::new();
     let mut forecast = Vec::new();
 
-    let api_key = config.weather.api_key.trim();
-    if !api_key.is_empty() && !config.weather.city.trim().is_empty() {
-        #[derive(Deserialize)]
-        struct OwmCurrent {
-            main: OwmMain,
-            #[serde(default)]
-            wind: Option<OwmWind>,
-            #[serde(default)]
-            weather: Vec<OwmDesc>,
-        }
-        #[derive(Deserialize)]
-        struct OwmMain {
-            temp: f64,
-            #[serde(default)]
-            temp_min: Option<f64>,
-            #[serde(default)]
-            temp_max: Option<f64>,
-            #[serde(default)]
-            humidity: Option<u32>,
-        }
-        #[derive(Deserialize)]
-        struct OwmWind {
-            #[serde(default)]
-            speed: f64,
-        }
-        #[derive(Deserialize)]
-        struct OwmDesc {
-            main: String,
-            #[serde(default)]
-            description: String,
-            #[serde(default)]
-            icon: String,
-        }
-        #[derive(Deserialize)]
-        struct OwmForecast {
-            list: Vec<OwmForecastItem>,
-        }
-        #[derive(Deserialize)]
-        struct OwmForecastItem {
-            dt_txt: String,
-            main: OwmMain,
-            #[serde(default)]
-            weather: Vec<OwmDesc>,
-        }
-
-        let current_resp = client
-            .get("https://api.openweathermap.org/data/2.5/weather")
-            .query(&[
-                ("q", config.weather.city.as_str()),
-                ("units", config.weather.units.as_str()),
-                ("appid", api_key),
-            ])
-            .send()
-            .await
-            .map_err(|e| format!("OpenWeatherMap request failed: {e}"))?;
-        if !current_resp.status().is_success() {
-            return Err(format!("OpenWeatherMap HTTP {}", current_resp.status()));
-        }
-        let current: OwmCurrent = current_resp
-            .json()
-            .await
-            .map_err(|e| format!("OpenWeatherMap parse failed: {e}"))?;
+    if let Some(current) = current_res? {
         temp = Some(current.main.temp);
         humidity = current.main.humidity;
         wind_speed = current.wind.map(|w| {
@@ -382,106 +463,52 @@ async fn fetch_weather_remote(config: &AppConfig) -> Result<WeatherData, String>
             };
             icon_code = w.icon.clone();
         }
-
-        if let Ok(fc_resp) = client
-            .get("https://api.openweathermap.org/data/2.5/forecast")
-            .query(&[
-                ("q", config.weather.city.as_str()),
-                ("units", config.weather.units.as_str()),
-                ("appid", api_key),
-            ])
-            .send()
-            .await
-        {
-            if let Ok(fc) = fc_resp.json::<OwmForecast>().await {
-                let raw_items: Vec<RawForecastItem> = fc
-                    .list
-                    .into_iter()
-                    .map(|item| {
-                        let desc = item.weather.first();
-                        (
-                            item.dt_txt,
-                            item.main.temp,
-                            item.main.temp_min.unwrap_or(item.main.temp),
-                            item.main.temp_max.unwrap_or(item.main.temp),
-                            desc.map(|w| w.main.clone()).unwrap_or_default(),
-                            desc.map(|w| w.icon.clone()).unwrap_or_default(),
-                        )
-                    })
-                    .collect();
-                forecast = summarize_daily_forecast(&raw_items);
-            }
+        if let Some(fc) = forecast_opt {
+            let raw_items: Vec<RawForecastItem> = fc
+                .list
+                .into_iter()
+                .map(|item| {
+                    let desc = item.weather.first();
+                    (
+                        item.dt_txt,
+                        item.main.temp,
+                        item.main.temp_min.unwrap_or(item.main.temp),
+                        item.main.temp_max.unwrap_or(item.main.temp),
+                        desc.map(|w| w.main.clone()).unwrap_or_default(),
+                        desc.map(|w| w.icon.clone()).unwrap_or_default(),
+                    )
+                })
+                .collect();
+            forecast = summarize_daily_forecast(&raw_items);
         }
     }
 
     let mut aviation_map: BTreeMap<String, AviationReport> = BTreeMap::new();
-    let airports = config.weather.airports.trim();
-    if !airports.is_empty() && (config.weather.enable_metar || config.weather.enable_taf) {
-        if config.weather.enable_metar {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct RawMetar {
-                icao_id: String,
-                #[serde(default)]
-                flt_cat: String,
-                #[serde(default)]
-                raw_ob: String,
-            }
-            if let Ok(resp) = client
-                .get("https://aviationweather.gov/api/data/metar")
-                .query(&[("ids", airports), ("format", "json")])
-                .send()
-                .await
-            {
-                if let Ok(items) = resp.json::<Vec<RawMetar>>().await {
-                    for m in items {
-                        aviation_map.insert(
-                            m.icao_id.clone(),
-                            AviationReport {
-                                icao: m.icao_id,
-                                flight_category: if m.flt_cat.is_empty() {
-                                    "VFR".to_string()
-                                } else {
-                                    m.flt_cat
-                                },
-                                raw_metar: m.raw_ob,
-                                raw_taf: String::new(),
-                            },
-                        );
-                    }
-                }
-            }
-        }
-
-        if config.weather.enable_taf {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct RawTaf {
-                icao_id: String,
-                #[serde(default, rename = "rawTAF")]
-                raw_taf: String,
-            }
-            if let Ok(resp) = client
-                .get("https://aviationweather.gov/api/data/taf")
-                .query(&[("ids", airports), ("format", "json")])
-                .send()
-                .await
-            {
-                if let Ok(items) = resp.json::<Vec<RawTaf>>().await {
-                    for t in items {
-                        aviation_map
-                            .entry(t.icao_id.clone())
-                            .and_modify(|entry| entry.raw_taf = t.raw_taf.clone())
-                            .or_insert_with(|| AviationReport {
-                                icao: t.icao_id,
-                                flight_category: String::new(),
-                                raw_metar: String::new(),
-                                raw_taf: t.raw_taf,
-                            });
-                    }
-                }
-            }
-        }
+    for m in metars {
+        aviation_map.insert(
+            m.icao_id.clone(),
+            AviationReport {
+                icao: m.icao_id,
+                flight_category: if m.flt_cat.is_empty() {
+                    "VFR".to_string()
+                } else {
+                    m.flt_cat
+                },
+                raw_metar: m.raw_ob,
+                raw_taf: String::new(),
+            },
+        );
+    }
+    for t in tafs {
+        aviation_map
+            .entry(t.icao_id.clone())
+            .and_modify(|entry| entry.raw_taf = t.raw_taf.clone())
+            .or_insert_with(|| AviationReport {
+                icao: t.icao_id,
+                flight_category: String::new(),
+                raw_metar: String::new(),
+                raw_taf: t.raw_taf,
+            });
     }
 
     if temp.is_none() && aviation_map.is_empty() {
@@ -554,9 +581,13 @@ pub async fn fetch_currency(
     config: &AppConfig,
     state: &ProviderState,
     force: bool,
+    cache_only: bool,
 ) -> Result<CurrencyData, String> {
     let cache_dir = get_app_data_dir(app).join("cache");
     let cached = read_cache::<CurrencyData>(&cache_dir, "currency");
+    if cache_only {
+        return cached.ok_or_else(|| "No cached currency data".to_string());
+    }
     if let Some(ref data) = cached {
         if should_use_cache(&data.fetched_at, config.intervals.currency_minutes, force) {
             update_status(state, "currency", Some(data.fetched_at.clone()), None, true);

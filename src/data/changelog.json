@@ -1,25 +1,34 @@
 [
-  {
-    "version": "3.0.2",
-    "date": "2026-12-07",
-    "title": "Wallpaper Capture, Logging & Responsive Settings Fixes",
-    "changes": [
-      "Fixed Windows wallpaper capture so the off-screen render window composites invisibly without flickering or moving across the screen.",
-      "Fixed Save & Apply to surface backend validation errors instead of silently ignoring them.",
-      "Fixed manual Refresh Wallpapers to force fresh provider data.",
-      "Made the Settings page responsive for narrower windows and updated the Logs panel Refresh button to reload the active log file."
-    ]
-  },
-  {
-    "version": "3.0.0",
-    "date": "2026-12-05",
-    "title": "Tauri v2 & Rust Rewrite",
-    "changes": [
-      "Rebuilt desktop runtime on Tauri v2 and Rust for lower memory usage and cross-platform support (Windows, macOS, Linux).",
-      "Added per-monitor customization with independent background images, image fit modes, and widget corner placement.",
-      "Added live Weather & Aviation (METAR/TAF) and Currency widgets with configurable refresh intervals.",
-      "Added automatic pause guards for fullscreen apps, battery saver, and locked sessions.",
-      "Added signed in-app auto-updates, system tray controls, and daily rotating diagnostic logs."
-    ]
-  }
+    {
+        "version": "3.0.4",
+        "date": "2026-12-28",
+        "title": "Reliable Weather Sync & Blank Wallpaper Prevention",
+        "changes": [
+            "Prefetched weather and currency data in parallel before rendering so wallpapers update immediately with fresh data instead of getting stuck on \"Waiting for sync\".",
+            "Waited for background images, icons, and paint frames to finish before capturing, with blank-white frame detection and retry to prevent white screens under heavy system load."
+        ]
+    },
+    {
+        "version": "3.0.2",
+        "date": "2026-12-07",
+        "title": "Wallpaper Capture, Logging & Responsive Settings Fixes",
+        "changes": [
+            "Fixed Windows wallpaper capture so the off-screen render window composites invisibly without flickering or moving across the screen.",
+            "Fixed Save & Apply to surface backend validation errors instead of silently ignoring them.",
+            "Fixed manual Refresh Wallpapers to force fresh provider data.",
+            "Made the Settings page responsive for narrower windows and updated the Logs panel Refresh button to reload the active log file."
+        ]
+    },
+    {
+        "version": "3.0.0",
+        "date": "2026-12-05",
+        "title": "Tauri v2 & Rust Rewrite",
+        "changes": [
+            "Rebuilt desktop runtime on Tauri v2 and Rust for lower memory usage and cross-platform support (Windows, macOS, Linux).",
+            "Added per-monitor customization with independent background images, image fit modes, and widget corner placement.",
+            "Added live Weather & Aviation (METAR/TAF) and Currency widgets with configurable refresh intervals.",
+            "Added automatic pause guards for fullscreen apps, battery saver, and locked sessions.",
+            "Added signed in-app auto-updates, system tray controls, and daily rotating diagnostic logs."
+        ]
+    }
 ]

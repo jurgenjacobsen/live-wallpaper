@@ -7,6 +7,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 static REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static REFRESH_PENDING: AtomicBool = AtomicBool::new(false);
+static REFRESH_PENDING_FORCE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -598,7 +600,11 @@ pub fn refresh_all_with_force(app: &AppHandle, force_providers: bool) -> Result<
         return Ok(());
     }
     if REFRESH_IN_FLIGHT.swap(true, Ordering::SeqCst) {
-        log::info!("Wallpaper refresh already in flight");
+        if force_providers {
+            REFRESH_PENDING_FORCE.store(true, Ordering::SeqCst);
+        }
+        REFRESH_PENDING.store(true, Ordering::SeqCst);
+        log::info!("Wallpaper refresh already in flight; queued follow-up pass");
         return Ok(());
     }
 
@@ -614,13 +620,100 @@ pub fn refresh_all_with_force(app: &AppHandle, force_providers: bool) -> Result<
             }
             let _guard = InFlightGuard;
 
-            if let Err(err) = run_refresh_pass(&app_handle, force_providers) {
-                log::error!("Wallpaper refresh failed: {err}");
+            let mut force = force_providers;
+            loop {
+                if let Err(err) = run_refresh_pass(&app_handle, force) {
+                    log::error!("Wallpaper refresh failed: {err}");
+                }
+                if !REFRESH_PENDING.swap(false, Ordering::SeqCst) {
+                    break;
+                }
+                force = REFRESH_PENDING_FORCE.swap(false, Ordering::SeqCst);
+                if crate::power::get_runtime_state(&app_handle).effective_paused {
+                    break;
+                }
             }
         })
         .map_err(|e| format!("Failed to spawn refresh thread: {e}"))?;
 
     Ok(())
+}
+
+/// Returns true when every pixel is blank white/near-white (unpainted WebView2 / bg-neutral-50)
+/// or fully transparent.
+fn is_blank_white_rgba(rgba: &[u8]) -> bool {
+    if rgba.is_empty() {
+        return true;
+    }
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .all(|px| px[3] == 0 || (px[0] >= 248 && px[1] >= 248 && px[2] >= 248))
+}
+
+fn is_blank_white_png(path: &Path) -> Result<bool, String> {
+    let img = tauri::image::Image::from_path(path)
+        .map_err(|e| format!("Failed to decode captured PNG {}: {e}", path.display()))?;
+    Ok(is_blank_white_rgba(img.rgba()))
+}
+
+fn prefetch_assigned_providers(
+    app: &AppHandle,
+    config: &crate::config::AppConfig,
+    force_providers: bool,
+) {
+    let uses_weather = config
+        .monitors
+        .iter()
+        .any(|m| m.widgets.contains(&crate::config::WallpaperProvider::Weather));
+    let uses_currency = config
+        .monitors
+        .iter()
+        .any(|m| m.widgets.contains(&crate::config::WallpaperProvider::Currency));
+
+    if !uses_weather && !uses_currency {
+        return;
+    }
+
+    let state = app.state::<AppState>();
+    tauri::async_runtime::block_on(async {
+        let weather_fut = async {
+            if uses_weather {
+                if let Err(err) = crate::providers::fetch_weather(
+                    app,
+                    config,
+                    &state.providers,
+                    force_providers,
+                    false,
+                )
+                .await
+                {
+                    log::warn!("Weather prefetch failed before render: {err}");
+                }
+            }
+        };
+        let currency_fut = async {
+            if uses_currency {
+                if let Err(err) = crate::providers::fetch_currency(
+                    app,
+                    config,
+                    &state.providers,
+                    force_providers,
+                    false,
+                )
+                .await
+                {
+                    log::warn!("Currency prefetch failed before render: {err}");
+                }
+            }
+        };
+        tokio::join!(weather_fut, currency_fut);
+    });
+
+    // Wake ticker so it schedules the exact next expiration when cache is now fresh.
+    if crate::providers::next_expiration_delay(app, config).is_some_and(|d| !d.is_zero()) {
+        state.ticker_wake.1.notify_all();
+    }
 }
 
 fn cleanup_old_renders(renders_dir: &Path, monitor_index: usize, keep_path: &Path) {
@@ -642,16 +735,19 @@ fn cleanup_old_renders(renders_dir: &Path, monitor_index: usize, keep_path: &Pat
 
 fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String> {
     let monitors = enumerate_monitors(app);
-    let assignments = app
+    let config = app
         .state::<AppState>()
         .config
         .lock()
-        .map(|c| c.monitors.clone())
+        .map(|c| c.clone())
         .unwrap_or_default();
 
-    if assignments.is_empty() {
+    if config.monitors.is_empty() {
         return Ok(());
     }
+
+    // Fetch all required API data before opening the render window so widgets never capture mid-sync.
+    prefetch_assigned_providers(app, &config, force_providers);
 
     let host = default_desktop_host();
     let renders_dir = crate::get_app_data_dir(app).join("renders");
@@ -667,7 +763,7 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
     }
     let _render_guard = RenderWindowGuard(app);
 
-    for assignment in assignments {
+    for assignment in &config.monitors {
         let Some(monitor) = monitors
             .iter()
             .find(|m| m.index == assignment.monitor_index)
@@ -679,13 +775,31 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
             continue;
         };
 
+        let bg_path = if !assignment.background_image_path.is_empty() {
+            &assignment.background_image_path
+        } else {
+            &config.weather.background_image_path
+        };
+        let expects_content = !assignment.widgets.is_empty() || !bg_path.is_empty();
+
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
         let output_path = renders_dir.join(format!("monitor-{}-{stamp}.png", monitor.index));
-        capture_monitor_render(app, monitor, &output_path, force_providers)?;
-        host.set_wallpaper(monitor, &output_path)?;
+        if let Err(err) = capture_monitor_render(app, monitor, &output_path, expects_content) {
+            log::warn!("Skipping wallpaper update for monitor {}: {err}", monitor.index);
+            let _ = std::fs::remove_file(&output_path);
+            if let Some(w) = app.get_webview_window("render") {
+                let _ = w.destroy();
+            }
+            continue;
+        }
+        if let Err(err) = host.set_wallpaper(monitor, &output_path) {
+            log::error!("Failed to apply wallpaper for monitor {}: {err}", monitor.index);
+            let _ = std::fs::remove_file(&output_path);
+            continue;
+        }
         // Remove previous renders for this monitor so Windows doesn't cache by identical path.
         cleanup_old_renders(&renders_dir, monitor.index, &output_path);
         log::info!(
@@ -698,16 +812,45 @@ fn run_refresh_pass(app: &AppHandle, force_providers: bool) -> Result<(), String
     Ok(())
 }
 
+fn capture_webview_snapshot(webview: &tauri::WebviewWindow, output_path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        win::capture_webview_to_png(webview, output_path.to_path_buf())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::capture_webview_to_png(webview, output_path.to_path_buf())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::capture_webview_to_png(webview, output_path.to_path_buf())
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (webview, output_path);
+        Err("Offscreen capture not implemented on this OS".to_string())
+    }
+}
+
 fn capture_monitor_render(
     app: &AppHandle,
     monitor: &MonitorInfo,
     output_path: &Path,
-    force_providers: bool,
+    expects_content: bool,
 ) -> Result<(), String> {
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
     if let Ok(mut waiters) = app.state::<AppState>().render_waiters.lock() {
         waiters.insert(monitor.index, ready_tx);
     }
+    struct WaiterGuard<'a>(&'a AppHandle, usize);
+    impl Drop for WaiterGuard<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut waiters) = self.0.state::<AppState>().render_waiters.lock() {
+                waiters.remove(&self.1);
+            }
+        }
+    }
+    let _waiter_guard = WaiterGuard(app, monitor.index);
 
     let scale = if monitor.scale_factor > 0.0 {
         monitor.scale_factor
@@ -717,16 +860,13 @@ fn capture_monitor_render(
     let logical_w = (monitor.width as f64 / scale).max(320.0);
     let logical_h = (monitor.height as f64 / scale).max(240.0);
 
-    let query = format!(
-        "?mode=render&monitor={}{}",
-        monitor.index,
-        if force_providers { "&force=1" } else { "" }
-    );
+    // Providers were prefetched in Rust before rendering; read cache directly in the WebView.
+    let query = format!("?mode=render&monitor={}&cached=1", monitor.index);
     let webview = if let Some(existing) = app.get_webview_window("render") {
-        let _ = existing.set_size(tauri::LogicalSize::new(logical_w, logical_h));
-        let _ = existing.set_position(tauri::LogicalPosition::new(
-            monitor.x as f64 / scale,
-            monitor.y as f64 / scale,
+        let _ = existing.set_position(tauri::PhysicalPosition::new(monitor.x, monitor.y));
+        let _ = existing.set_size(tauri::PhysicalSize::new(
+            monitor.width.max(320),
+            monitor.height.max(240),
         ));
         existing
             .eval(format!("window.location.replace('{query}')"))
@@ -752,39 +892,31 @@ fn capture_monitor_render(
         win
     };
 
-    if ready_rx.recv_timeout(Duration::from_secs(5)).is_err() {
+    if ready_rx.recv_timeout(Duration::from_secs(15)).is_err() {
+        return Err(format!(
+            "Render window for monitor {} timed out waiting for ready signal",
+            monitor.index
+        ));
+    }
+
+    const MAX_CAPTURE_ATTEMPTS: usize = 3;
+    for attempt in 1..=MAX_CAPTURE_ATTEMPTS {
+        let delay_ms = if attempt == 1 { 150 } else { 350 };
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        capture_webview_snapshot(&webview, output_path)?;
+        if !expects_content || !is_blank_white_png(output_path)? {
+            return Ok(());
+        }
         log::warn!(
-            "Render window for monitor {} timed out waiting for ready signal; capturing anyway",
+            "Captured blank white frame for monitor {} (attempt {attempt}/{MAX_CAPTURE_ATTEMPTS})",
             monitor.index
         );
     }
-    // Allow one frame for WebView2 compositor commit before CapturePreview.
-    std::thread::sleep(Duration::from_millis(120));
 
-    let capture_result = {
-        #[cfg(target_os = "windows")]
-        {
-            win::capture_webview_to_png(&webview, output_path.to_path_buf())
-        }
-        #[cfg(target_os = "macos")]
-        {
-            macos::capture_webview_to_png(&webview, output_path.to_path_buf())
-        }
-        #[cfg(target_os = "linux")]
-        {
-            linux::capture_webview_to_png(&webview, output_path.to_path_buf())
-        }
-        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-        {
-            let _ = output_path;
-            Err("Offscreen capture not implemented on this OS".to_string())
-        }
-    };
-
-    if let Ok(mut waiters) = app.state::<AppState>().render_waiters.lock() {
-        waiters.remove(&monitor.index);
-    }
-    capture_result
+    Err(format!(
+        "Captured blank white frame for monitor {} after {MAX_CAPTURE_ATTEMPTS} attempts",
+        monitor.index
+    ))
 }
 
 #[cfg(test)]
@@ -852,5 +984,13 @@ mod tests {
         assert!(keep0.exists());
         assert!(other1.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_blank_white_and_transparent_frames() {
+        assert!(is_blank_white_rgba(&[]));
+        assert!(is_blank_white_rgba(&[255, 255, 255, 255, 250, 250, 250, 255]));
+        assert!(is_blank_white_rgba(&[0, 0, 0, 0, 255, 255, 255, 255]));
+        assert!(!is_blank_white_rgba(&[255, 255, 255, 255, 15, 23, 42, 255]));
     }
 }
